@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -60,6 +64,11 @@ fun HomeScreen(
     openAppSettings: () -> Unit
 ) {
 
+    if (currentWindowInfo.screenWidthInfo == WindowInfo.WindowType.Compact) {
+        CompactMicScreen(vm, openAppSettings)
+        return
+    }
+
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -92,88 +101,50 @@ fun HomeScreen(
             }
         ) { padding ->
 
-            if (currentWindowInfo.screenWidthInfo == WindowInfo.WindowType.Compact) {
+            Row(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+
+            ) {
+                ConnectionLog(
+                    vm = vm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(all = 15.dp)
+                )
 
                 Column(
                     modifier = Modifier
-                        .padding(padding)
-                        .fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(all = 15.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Log(
-                        vm = vm,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(all = 15.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(40.dp))
                     ConnectButton(
                         vm = vm,
                         modifier = Modifier,
                         openAppSettings = openAppSettings
                     )
 
+
                     if (vm.isStreamStarted.value) {
                         Spacer(modifier = Modifier.height(15.dp))
-
                         AudioSwitch(
                             vm = vm,
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(40.dp))
-                }
-
-            } else {
-                Row(
-                    modifier = Modifier
-                        .padding(padding)
-                        .fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-
-                ) {
-                    Log(
-                        vm = vm,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(all = 15.dp)
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .padding(all = 15.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        ConnectButton(
-                            vm = vm,
-                            modifier = Modifier,
-                            openAppSettings = openAppSettings
-                        )
-
-
-                        if (vm.isStreamStarted.value) {
-                            Spacer(modifier = Modifier.height(15.dp))
-                            AudioSwitch(
-                                vm = vm,
-                            )
-                        }
-                    }
                 }
             }
-
         }
     }
 }
 
 
 @Composable
-private fun Log(
+internal fun ConnectionLog(
     vm: MainViewModel,
     modifier: Modifier
 ) {
@@ -226,10 +197,11 @@ private fun AudioSwitch(
 }
 
 @Composable
-private fun ConnectButton(
+internal fun ConnectButton(
     vm: MainViewModel,
     modifier: Modifier,
-    openAppSettings: () -> Unit
+    openAppSettings: () -> Unit,
+    compact: Boolean = false
 ) {
 
     val dialogIpPortExpanded = rememberSaveable {
@@ -292,40 +264,27 @@ private fun ConnectButton(
     )
 
 
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-
-        ManagerButton(
-            onClick = {
-
-                val perms = getRecordAudioPermission()
-
-                when (vm.prefs.mode.getBlocking()) {
-                    Mode.WIFI -> {
-                        perms.addAll(getWifiPermission())
-                        permissionResultLauncher.launch(perms.toTypedArray())
-                    }
-
-                    Mode.USB -> {
-                        perms.addAll(getUsbPermission())
-                        permissionResultLauncher.launch(perms.toTypedArray())
-                    }
-
-                    else -> {
-                        permissionResultLauncher.launch(perms.toTypedArray())
-                    }
-                }
-            },
-            text =
-                if (vm.isStreamStarted.value)
-                    stringResource(id = R.string.disconnect)
-                else
-                    stringResource(id = R.string.connect),
-            enabled = vm.isButtonConnectClickable.value
-        )
+    val onClick: () -> Unit = {
+        val perms = getRecordAudioPermission()
+        when (vm.prefs.mode.getBlocking()) {
+            Mode.WIFI -> perms.addAll(getWifiPermission())
+            Mode.USB -> perms.addAll(getUsbPermission())
+            else -> Unit
+        }
+        permissionResultLauncher.launch(perms.toTypedArray())
+    }
+    val connected = vm.isStreamStarted.value
+    val label = stringResource(if (connected) R.string.disconnect else R.string.connect)
+    val enabled = vm.isButtonConnectClickable.value
+    if (!compact) {
+        ManagerButton(onClick, label, modifier, enabled)
+    } else if (connected) {
+        OutlinedButton(onClick, modifier.heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(13.dp)) {
+            Text(label)
+        }
+    } else {
+        Button(onClick, modifier.heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(13.dp)) {
+            Text(label)
+        }
     }
 }
-

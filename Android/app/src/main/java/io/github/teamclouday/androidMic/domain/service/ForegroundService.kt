@@ -13,6 +13,8 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import io.github.teamclouday.androidMic.Mode
 import io.github.teamclouday.androidMic.R
@@ -22,6 +24,7 @@ import io.github.teamclouday.androidMic.utils.ignore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -100,7 +103,7 @@ class ForegroundService : Service() {
 
     // This field is true if the UI is running
     private var isBind = false
-    private var uiMessenger: Messenger? = null
+    @Volatile private var uiMessenger: Messenger? = null
 
 
     override fun onCreate() {
@@ -278,8 +281,20 @@ class ForegroundService : Service() {
             return
         }
 
+        var lastMeterUpdate = 0L
         managerStream?.start(
-            managerAudio!!.audioStream(),
+            managerAudio!!.audioStream().onEach { packet ->
+                val recipient = uiMessenger
+                val now = SystemClock.elapsedRealtime()
+                if (recipient != null && now - lastMeterUpdate >= 100) {
+                    lastMeterUpdate = now
+                    try {
+                        reply(recipient, ResponseData(micLevelDb = packet.peakDbfs()))
+                    } catch (_: RemoteException) {
+                        // The activity can unbind while the foreground stream keeps running.
+                    }
+                }
+            },
             serviceMessenger
         )
 

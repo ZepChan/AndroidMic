@@ -64,4 +64,21 @@
     <string name="stop_streaming">停止推流</string>
     <string name="stop_recording">停止录制</string>
 
+    <string name="mic_dashboard_ready">麦克风待连接</string>
+    <string name="mic_dashboard_recording">正在收音</string>
+    <string name="mic_dashboard_muted">麦克风已静音</string>
+    <string name="mic_dashboard_hint">对着手机说话</string>
+    <string name="mic_dashboard_connect_hint">连接 Mac 后开始收音</string>
+    <string name="mic_dashboard_level">麦克风电平</string>
+    <string name="mic_dashboard_target">连接目标</string>
+    <string name="mic_dashboard_unset">设置连接地址</string>
+    <string name="mic_dashboard_settings">连接设置</string>
+    <string name="mic_dashboard_details">连接详情与日志</string>
+    <string name="mic_dashboard_back">返回</string>
+    <string name="mic_dashboard_clear">清空日志</string>
+    <string name="mic_dashboard_empty">暂无连接日志</string>
+    <string name="mic_dashboard_saved">完成</string>
+    <string name="mic_dashboard_host">Mac IP 地址</string>
+    <string name="mute">静音</string>
+    <string name="unmute">取消静音</string>
 </resources>

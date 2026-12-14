@@ -50,6 +50,7 @@ class MainViewModel : ViewModel() {
     val isButtonConnectClickable = mutableStateOf(false)
 
     val isMuted = mutableStateOf(false)
+    val micLevelDb = mutableStateOf<Float?>(null)
 
     init {
         Log.d(TAG, "init")
@@ -65,11 +66,14 @@ class MainViewModel : ViewModel() {
                     data.isConnected?.let {
                         isButtonConnectClickable.value = true
                         isStreamStarted.value = it
+                        if (!it) micLevelDb.value = null
                     }
 
                     data.isMuted?.let {
                         isMuted.value = it
                     }
+
+                    data.micLevelDb?.let { if (isStreamStarted.value) micLevelDb.value = it }
 
                     data.msg?.let {
                         addLogMessage(it)
@@ -94,6 +98,7 @@ class MainViewModel : ViewModel() {
         isStreamStarted.value = false
         isButtonConnectClickable.value = false
         isMuted.value = false
+        micLevelDb.value = null
 
         val msg = CommandData(Command.BindCheck).toCommandMsg()
         msg.replyTo = messenger

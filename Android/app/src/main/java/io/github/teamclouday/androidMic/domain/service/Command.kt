@@ -18,6 +18,7 @@ import io.github.teamclouday.androidMic.utils.checkPort
  */
 private const val ID_MSG: String = "ID_MSG"
 private const val ID_CONNECTION_STATE: String = "ID_CONNECTION_STATE"
+private const val ID_MIC_LEVEL_DB = "ID_MIC_LEVEL_DB"
 private const val ID_MUTE_STATE: String = "ID_MUTE_STATE"
 
 /**
@@ -192,6 +193,7 @@ data class ResponseData(
     val isConnected: Boolean? = null,
     val isMuted: Boolean? = null,
     val kind: ResponseKind = ResponseKind.Standard,
+    val micLevelDb: Float? = null,
 ) {
 
 
@@ -203,6 +205,7 @@ data class ResponseData(
                     ?.let { ConnectionState.entries[it] == ConnectionState.Connected },
                 isMuted = msg.data.getOrdinal(ID_MUTE_STATE)
                     ?.let { MuteState.entries[it] == MuteState.Muted },
+                micLevelDb = if (msg.data.containsKey(ID_MIC_LEVEL_DB)) msg.data.getFloat(ID_MIC_LEVEL_DB) else null,
                 msg = msg.data.getString(ID_MSG)
             )
         }
@@ -214,6 +217,7 @@ data class ResponseData(
         val r = Bundle()
 
         this.msg?.let { r.putString(ID_MSG, it) }
+        micLevelDb?.let { r.putFloat(ID_MIC_LEVEL_DB, it) }
         this.isConnected?.let {
             r.putInt(
                 ID_CONNECTION_STATE,

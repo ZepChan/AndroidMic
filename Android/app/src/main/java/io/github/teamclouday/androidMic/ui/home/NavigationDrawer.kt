@@ -48,14 +48,17 @@ import kotlinx.coroutines.launch
 
 
 @Composable
-fun DrawerBody(vm: MainViewModel) {
+fun DrawerBody(
+    vm: MainViewModel,
+    modifier: Modifier = Modifier,
+    connectionContent: (@Composable () -> Unit)? = null
+) {
 
     Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
+        modifier = modifier.verticalScroll(rememberScrollState())
     ) {
         // setting title
-        Box(
+        if (connectionContent == null) Box(
             modifier = Modifier
                 .padding(vertical = 64.dp)
                 .padding(start = 25.dp)
@@ -67,60 +70,65 @@ fun DrawerBody(vm: MainViewModel) {
             )
         }
 
-        // Connection
-        SettingsItemsSubtitle(R.string.drawer_subtitle_connection)
+        if (connectionContent != null) {
+            connectionContent()
+        } else {
+            // Connection
+            SettingsItemsSubtitle(R.string.drawer_subtitle_connection)
 
-        val dialogModeExpanded = rememberSaveable {
-            mutableStateOf(false)
-        }
-
-        val mode = vm.prefs.mode.getAsState()
-
-        DialogMode(vm = vm, expanded = dialogModeExpanded)
-        SettingsItem(
-            title = stringResource(id = R.string.drawerMode),
-            subTitle = mode.value.toString(),
-            contentDescription = "set mode",
-            icon = Icons.Rounded.Settings,
-            onClick = { dialogModeExpanded.value = true },
-        )
-
-        if (mode.value != Mode.USB) {
-            val dialogIpPortExpanded = rememberSaveable {
+            val dialogModeExpanded = rememberSaveable {
                 mutableStateOf(false)
             }
-            DialogIpPort(
-                vm = vm,
-                expanded = dialogIpPortExpanded,
-                portOnly = mode.value == Mode.ADB
-            )
-            SettingsItem(
-                title = stringResource(if (mode.value == Mode.ADB) R.string.dialog_port else R.string.drawerIpPort),
-                subTitle = (if (mode.value != Mode.ADB) (vm.prefs.ip.getAsState().value + ":") else "") + vm.prefs.port.getAsState().value,
-                contentDescription = "set ip and port",
-                icon = Icons.Rounded.Wifi,
-                onClick = { dialogIpPortExpanded.value = true },
-            )
-        }
 
-        if (mode.value == Mode.QUIC) {
-            val dialogEndpointIdExpanded = rememberSaveable {
-                mutableStateOf(false)
+            val mode = vm.prefs.mode.getAsState()
+
+            DialogMode(vm = vm, expanded = dialogModeExpanded)
+            SettingsItem(
+                title = stringResource(id = R.string.drawerMode),
+                subTitle = mode.value.toString(),
+                contentDescription = "set mode",
+                icon = Icons.Rounded.Settings,
+                onClick = { dialogModeExpanded.value = true },
+            )
+
+            if (mode.value != Mode.USB) {
+                val dialogIpPortExpanded = rememberSaveable {
+                    mutableStateOf(false)
+                }
+                DialogIpPort(
+                    vm = vm,
+                    expanded = dialogIpPortExpanded,
+                    portOnly = mode.value == Mode.ADB
+                )
+                SettingsItem(
+                    title = stringResource(if (mode.value == Mode.ADB) R.string.dialog_port else R.string.drawerIpPort),
+                    subTitle = (if (mode.value != Mode.ADB) (vm.prefs.ip.getAsState().value + ":") else "") + vm.prefs.port.getAsState().value,
+                    contentDescription = "set ip and port",
+                    icon = Icons.Rounded.Wifi,
+                    onClick = { dialogIpPortExpanded.value = true },
+                )
             }
-            DialogEndpointId(
-                vm = vm,
-                expanded = dialogEndpointIdExpanded,
-            )
 
-            SettingsItem(
-                title = stringResource(R.string.dialog_endpoint_id),
-                subTitle = vm.prefs.endpointId.getAsState().value,
-                contentDescription = "set endpoint ID",
-                icon = Icons.Rounded.Key,
-                onClick = { dialogEndpointIdExpanded.value = true },
-            )
+            if (mode.value == Mode.QUIC) {
+                val dialogEndpointIdExpanded = rememberSaveable {
+                    mutableStateOf(false)
+                }
+                DialogEndpointId(
+                    vm = vm,
+                    expanded = dialogEndpointIdExpanded,
+                )
+
+                SettingsItem(
+                    title = stringResource(R.string.dialog_endpoint_id),
+                    subTitle = vm.prefs.endpointId.getAsState().value,
+                    contentDescription = "set endpoint ID",
+                    icon = Icons.Rounded.Key,
+                    onClick = { dialogEndpointIdExpanded.value = true },
+                )
+            }
+
+
         }
-
 
         // Audio
         SettingsItemsSubtitle(R.string.drawer_subtitle_audio)

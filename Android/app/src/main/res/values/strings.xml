@@ -75,4 +75,19 @@
     <string name="mute">Mute</string>
     <string name="unmute">Unmute</string>
 
+    <string name="mic_dashboard_ready">Microphone ready to connect</string>
+    <string name="mic_dashboard_recording">Listening</string>
+    <string name="mic_dashboard_muted">Microphone muted</string>
+    <string name="mic_dashboard_hint">Speak into your phone</string>
+    <string name="mic_dashboard_connect_hint">Connect to your Mac to start recording</string>
+    <string name="mic_dashboard_level">Microphone level</string>
+    <string name="mic_dashboard_target">Connection target</string>
+    <string name="mic_dashboard_unset">Set a connection address</string>
+    <string name="mic_dashboard_settings">Connection settings</string>
+    <string name="mic_dashboard_details">Connection details and logs</string>
+    <string name="mic_dashboard_back">Back</string>
+    <string name="mic_dashboard_clear">Clear logs</string>
+    <string name="mic_dashboard_empty">No connection events yet</string>
+    <string name="mic_dashboard_saved">Done</string>
+    <string name="mic_dashboard_host">Mac IP address</string>
 </resources>
