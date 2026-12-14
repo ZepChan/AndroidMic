@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeContent
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +85,7 @@ internal fun CompactMicScreen(vm: MainViewModel, openAppSettings: () -> Unit) {
     val theme = vm.prefs.theme.getAsState().value
     val colors = if (theme == Themes.Light) MaterialTheme.colorScheme else dashboardColors
     MaterialTheme(colorScheme = colors, typography = dashboardTypography) {
-        Scaffold(contentWindowInsets = WindowInsets.safeContent.union(WindowInsets(bottom = 28.dp))) { inset ->
+        Scaffold(contentWindowInsets = WindowInsets.safeDrawing.union(WindowInsets(bottom = 28.dp))) { inset ->
             Column(
                 Modifier.fillMaxSize().padding(inset).padding(horizontal = 20.dp, vertical = 8.dp)
             ) {

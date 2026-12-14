@@ -4,9 +4,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
 import io.github.teamclouday.androidMic.AndroidMicApp
+import io.github.teamclouday.androidMic.Themes
+import io.github.teamclouday.androidMic.ui.utils.WindowInfo
 import io.github.teamclouday.androidMic.domain.service.WAIT_PERIOD
 import io.github.teamclouday.androidMic.ui.home.HomeScreen
 import io.github.teamclouday.androidMic.ui.home.openAppSettings
@@ -23,15 +30,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.d(TAG, "onCreate")
+        enableEdgeToEdge()
 
         setContent {
-
+            val theme = vm.prefs.theme.getAsState().value
             AndroidMicTheme(
-                theme = vm.prefs.theme.getAsState().value,
+                theme = theme,
                 dynamicColor = vm.prefs.dynamicColor.getAsState().value
             ) {
                 // get windowInfo for rotation change
                 val windowInfo = rememberWindowInfo()
+                val compactDark = windowInfo.screenWidthInfo == WindowInfo.WindowType.Compact &&
+                    theme != Themes.Light
+                val darkSystemBarIcons = !compactDark && MaterialTheme.colorScheme.background.luminance() > 0.5f
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = darkSystemBarIcons
+                    controller.isAppearanceLightNavigationBars = darkSystemBarIcons
+                }
 
                 HomeScreen(vm, windowInfo, openAppSettings = ::openAppSettings)
             }
