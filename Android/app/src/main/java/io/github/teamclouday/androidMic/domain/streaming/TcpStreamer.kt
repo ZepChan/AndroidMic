@@ -11,26 +11,35 @@ import io.github.teamclouday.androidMic.domain.service.Command
 import io.github.teamclouday.androidMic.domain.service.CommandData
 import io.github.teamclouday.androidMic.utils.toBigEndianU32
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.SocketTimeoutException
 
 class TcpStreamer(
     private val scope: CoroutineScope,
     private val tag: String,
     private val ip: String,
-    private var port: Int
+    private val port: Int,
+    private val retryOnDisconnect: Boolean = false
 ) : Streamer {
 
-    private var socket: Socket? = null
+    private val connectionLock = Any()
+    @Volatile private var socket: Socket? = null
     private var streamJob: Job? = null
 
     companion object {
+        private const val CONNECT_TIMEOUT_MS = 1500
+        private const val RECONNECT_ATTEMPTS = 10
+        private const val RECONNECT_DELAY_MS = 1000L
 
         fun wifi(
             ctx: Context,
@@ -54,7 +63,8 @@ class TcpStreamer(
                 scope = scope,
                 tag = "WifiStreamer",
                 ip = ip,
-                port = port
+                port = port,
+                retryOnDisconnect = true
             )
         }
 
@@ -69,73 +79,87 @@ class TcpStreamer(
         )
     }
 
-    // connect to server
     override fun connect(): Boolean {
-
-        val p = port
-        val socket = createSocket(p, 1500) ?: return false
-
-        if (!handShake(socket)) {
-            Log.d(tag, "connect [Socket]: handshake error")
-            socket.close()
-            return false
-        }
-
-        this.socket = socket
-        return true
+        socket = openConnection()
+        return socket != null
     }
 
-    // stream data through socket
     override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
         streamJob?.cancel()
-
-        streamJob = scope.launch {
+        streamJob = scope.launch(Dispatchers.IO) {
             audioStream.collect { data ->
-                if (socket == null || socket?.isConnected != true) return@collect
-
+                val connection = socket ?: return@collect
                 try {
-                    val message = Messages.AudioPacketMessage.newBuilder()
+                    val packet = Messages.AudioPacketMessage.newBuilder()
                         .setBuffer(ByteString.copyFrom(data.buffer))
                         .setSampleRate(data.sampleRate)
                         .setAudioFormat(data.audioFormat)
                         .setChannelCount(data.channelCount)
                         .build()
-                    val pack = message.toByteArray()
+                        .toByteArray()
 
-                    // one write per packet, a separate length write would wait on an ack
-                    val out = ByteArray(4 + pack.size)
-                    System.arraycopy(pack.size.toBigEndianU32(), 0, out, 0, 4)
-                    System.arraycopy(pack, 0, out, 4, pack.size)
-
-                    socket!!.outputStream.write(out)
-                    socket!!.outputStream.flush()
+                    // Write the length and payload together to avoid waiting for an ACK.
+                    connection.getOutputStream().write(packet.size.toBigEndianU32() + packet)
                 } catch (e: IOException) {
-                    Log.d(tag, "${e.message}")
-                    delay(5)
-                    disconnect()
-                    tx.send(CommandData(Command.StopStream).toCommandMsg())
-                } catch (e: Exception) {
-                    Log.d(tag, "${e.message}")
+                    currentCoroutineContext().ensureActive()
+                    Log.d(tag, "Stream disconnected: ${e.message}")
+                    closeSocket(connection)
+                    synchronized(connectionLock) {
+                        if (socket === connection) socket = null
+                    }
+                    // Keep draining the microphone while disconnected, so audio captured
+                    // during the outage is never played after reconnection.
+                    launch {
+                        if (!retryOnDisconnect || !reconnect()) {
+                            currentCoroutineContext().ensureActive()
+                            tx.send(CommandData(Command.StopStream).toCommandMsg())
+                        }
+                    }
                 }
             }
         }
     }
 
-    // disconnect from server
-    override fun disconnect(): Boolean {
-        if (socket == null) return false
-        try {
-            socket?.close()
-        } catch (e: IOException) {
-            Log.d(tag, "disconnect [close]: ${e.message}")
-            socket = null
-            return false
+    private suspend fun reconnect(): Boolean {
+        val context = currentCoroutineContext()
+        repeat(RECONNECT_ATTEMPTS) {
+            delay(RECONNECT_DELAY_MS)
+            val connection = openConnection() ?: return@repeat
+            val accepted = synchronized(connectionLock) {
+                if (context.isActive) {
+                    socket = connection
+                    true
+                } else {
+                    false
+                }
+            }
+            if (accepted) {
+                Log.i(tag, "Wi-Fi audio stream reconnected")
+                return true
+            }
+            closeSocket(connection)
         }
-        socket = null
-        streamJob?.cancel()
-        streamJob = null
-        Log.d(tag, "disconnect: complete")
-        return true
+        return false
+    }
+
+    override fun disconnect(): Boolean {
+        val connection = synchronized(connectionLock) {
+            streamJob?.cancel()
+            streamJob = null
+            val previous = socket
+            socket = null
+            previous
+        }
+        connection?.let(::closeSocket)
+        return connection != null
+    }
+
+    private fun closeSocket(connection: Socket) {
+        try {
+            connection.close()
+        } catch (e: IOException) {
+            Log.d(tag, "Socket close failed", e)
+        }
     }
 
     // shutdown streamer
@@ -151,43 +175,33 @@ class TcpStreamer(
 
     // return true if is connected for streaming
     override fun isAlive(): Boolean {
-        return (socket != null && socket?.isConnected == true)
+        return socket?.let { it.isConnected && !it.isClosed } == true
     }
 
 
-    fun createSocket(p: Int, timeout: Int): Socket? {
-        val socket = Socket()
+    private fun openConnection(): Socket? {
+        val connection = Socket()
         return try {
-            // send small audio packets right away instead of batching them (Nagle)
-            socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(ip, p), timeout)
-            socket.soTimeout = timeout
-            socket
+            connection.tcpNoDelay = true
+            connection.connect(InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS)
+            connection.soTimeout = CONNECT_TIMEOUT_MS
+            val output = connection.getOutputStream()
+            output.write(CHECK_1.toByteArray())
+            output.flush()
+
+            val expected = CHECK_2.toByteArray()
+            val received = ByteArray(expected.size)
+            DataInputStream(connection.getInputStream()).readFully(received)
+            if (!received.contentEquals(expected)) {
+                closeSocket(connection)
+                null
+            } else {
+                connection
+            }
         } catch (e: IOException) {
-            Log.d(tag, "connect [Socket]: ${e.message}")
+            Log.d(tag, "Connection failed: ${e.message}")
+            closeSocket(connection)
             null
-        } catch (e: SocketTimeoutException) {
-            Log.d(tag, "connect [Socket]: ${e.message}")
-            null
-        }
-    }
-
-    fun handShake(
-        socket: Socket,
-    ): Boolean {
-
-        return try {
-            val out = socket.getOutputStream()
-            out.write(CHECK_1.toByteArray())
-            out.flush()
-
-            val input = socket.getInputStream()
-            val msgBuf = ByteArray(CHECK_2.length)
-            input.read(msgBuf)
-            msgBuf.contentEquals(CHECK_2.toByteArray())
-
-        } catch (_: Exception) {
-            false
         }
     }
 }
