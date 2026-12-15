@@ -13,12 +13,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import io.github.teamclouday.androidMic.AndroidMicApp
 import io.github.teamclouday.androidMic.Themes
-import io.github.teamclouday.androidMic.ui.utils.WindowInfo
 import io.github.teamclouday.androidMic.domain.service.WAIT_PERIOD
-import io.github.teamclouday.androidMic.ui.home.HomeScreen
+import io.github.teamclouday.androidMic.ui.home.CompactMicScreen
 import io.github.teamclouday.androidMic.ui.home.openAppSettings
 import io.github.teamclouday.androidMic.ui.theme.AndroidMicTheme
-import io.github.teamclouday.androidMic.ui.utils.rememberWindowInfo
 import io.github.teamclouday.androidMic.utils.ignore
 
 private const val TAG = "MainActivity"
@@ -38,18 +36,14 @@ class MainActivity : ComponentActivity() {
                 theme = theme,
                 dynamicColor = vm.prefs.dynamicColor.getAsState().value
             ) {
-                // get windowInfo for rotation change
-                val windowInfo = rememberWindowInfo()
-                val compactDark = windowInfo.screenWidthInfo == WindowInfo.WindowType.Compact &&
-                    theme != Themes.Light
-                val darkSystemBarIcons = !compactDark && MaterialTheme.colorScheme.background.luminance() > 0.5f
+                val darkSystemBarIcons = theme == Themes.Light && MaterialTheme.colorScheme.background.luminance() > 0.5f
                 SideEffect {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.isAppearanceLightStatusBars = darkSystemBarIcons
                     controller.isAppearanceLightNavigationBars = darkSystemBarIcons
                 }
 
-                HomeScreen(vm, windowInfo, openAppSettings = ::openAppSettings)
+                CompactMicScreen(vm, openAppSettings = ::openAppSettings)
             }
         }
     }

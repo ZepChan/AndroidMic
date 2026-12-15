@@ -160,7 +160,7 @@ internal fun CompactMicScreen(vm: MainViewModel, openAppSettings: () -> Unit) {
                                     Text(stringResource(if (muted) R.string.unmute else R.string.mute))
                                 }
                             }
-                            ConnectButton(vm, Modifier.weight(1f), openAppSettings, compact = true)
+                            ConnectButton(vm, Modifier.weight(1f), openAppSettings)
                         }
                         TextButton(
                             onClick = { page.value = MicPage.Log },

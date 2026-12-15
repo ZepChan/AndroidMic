@@ -13,10 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,15 +30,11 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
-import io.github.teamclouday.androidMic.Mode
 import io.github.teamclouday.androidMic.R
 import io.github.teamclouday.androidMic.ui.MainViewModel
 import io.github.teamclouday.androidMic.ui.home.dialog.DialogAudioFormat
 import io.github.teamclouday.androidMic.ui.home.dialog.DialogAudioSource
 import io.github.teamclouday.androidMic.ui.home.dialog.DialogChannelCount
-import io.github.teamclouday.androidMic.ui.home.dialog.DialogEndpointId
-import io.github.teamclouday.androidMic.ui.home.dialog.DialogIpPort
-import io.github.teamclouday.androidMic.ui.home.dialog.DialogMode
 import io.github.teamclouday.androidMic.ui.home.dialog.DialogSampleRate
 import io.github.teamclouday.androidMic.ui.home.dialog.DialogTheme
 import kotlinx.coroutines.launch
@@ -51,84 +44,13 @@ import kotlinx.coroutines.launch
 fun DrawerBody(
     vm: MainViewModel,
     modifier: Modifier = Modifier,
-    connectionContent: (@Composable () -> Unit)? = null
+    connectionContent: @Composable () -> Unit
 ) {
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState())
     ) {
-        // setting title
-        if (connectionContent == null) Box(
-            modifier = Modifier
-                .padding(vertical = 64.dp)
-                .padding(start = 25.dp)
-        ) {
-            Text(
-                text = stringResource(id = R.string.drawerHeader),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
-
-        if (connectionContent != null) {
-            connectionContent()
-        } else {
-            // Connection
-            SettingsItemsSubtitle(R.string.drawer_subtitle_connection)
-
-            val dialogModeExpanded = rememberSaveable {
-                mutableStateOf(false)
-            }
-
-            val mode = vm.prefs.mode.getAsState()
-
-            DialogMode(vm = vm, expanded = dialogModeExpanded)
-            SettingsItem(
-                title = stringResource(id = R.string.drawerMode),
-                subTitle = mode.value.toString(),
-                contentDescription = "set mode",
-                icon = Icons.Rounded.Settings,
-                onClick = { dialogModeExpanded.value = true },
-            )
-
-            if (mode.value != Mode.USB) {
-                val dialogIpPortExpanded = rememberSaveable {
-                    mutableStateOf(false)
-                }
-                DialogIpPort(
-                    vm = vm,
-                    expanded = dialogIpPortExpanded,
-                    portOnly = mode.value == Mode.ADB
-                )
-                SettingsItem(
-                    title = stringResource(if (mode.value == Mode.ADB) R.string.dialog_port else R.string.drawerIpPort),
-                    subTitle = (if (mode.value != Mode.ADB) (vm.prefs.ip.getAsState().value + ":") else "") + vm.prefs.port.getAsState().value,
-                    contentDescription = "set ip and port",
-                    icon = Icons.Rounded.Wifi,
-                    onClick = { dialogIpPortExpanded.value = true },
-                )
-            }
-
-            if (mode.value == Mode.QUIC) {
-                val dialogEndpointIdExpanded = rememberSaveable {
-                    mutableStateOf(false)
-                }
-                DialogEndpointId(
-                    vm = vm,
-                    expanded = dialogEndpointIdExpanded,
-                )
-
-                SettingsItem(
-                    title = stringResource(R.string.dialog_endpoint_id),
-                    subTitle = vm.prefs.endpointId.getAsState().value,
-                    contentDescription = "set endpoint ID",
-                    icon = Icons.Rounded.Key,
-                    onClick = { dialogEndpointIdExpanded.value = true },
-                )
-            }
-
-
-        }
+        connectionContent()
 
         // Audio
         SettingsItemsSubtitle(R.string.drawer_subtitle_audio)
