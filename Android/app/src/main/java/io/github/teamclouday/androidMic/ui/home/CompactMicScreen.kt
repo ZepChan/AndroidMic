@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +62,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.teamclouday.androidMic.*
+import io.github.teamclouday.androidMic.R
 import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
 import io.github.teamclouday.androidMic.domain.service.SessionPhase
 import io.github.teamclouday.androidMic.ui.ConnectionEvent
@@ -70,6 +72,7 @@ import io.github.teamclouday.androidMic.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 private enum class MicPage(val title: String) {
     Home("AndroidMic"), Setup("添加电脑"), Settings("设置"), Log("连接日志"),
@@ -357,22 +360,32 @@ private fun StatusCard(vm: MainViewModel) {
 }
 
 @Composable
-private fun MicrophoneMeter(decibels: Float?) {
-    val p = LocalMicPalette.current
+internal fun MicrophoneMeter(decibels: Float?) {
+    val label = stringResource(R.string.mic_dashboard_level)
     val fraction = ((decibels ?: -60f) + 60f).div(60f).coerceIn(0f, 1f)
-    val level by animateFloatAsState(fraction, tween(MicMotion.meter), label = "Microphone level")
-    Canvas(Modifier.fillMaxWidth().height(88.dp).semantics {
-        contentDescription = "麦克风电平"
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = MaterialTheme.colorScheme.surfaceVariant
+    val bars = 19
+    Canvas(Modifier.fillMaxWidth().height(56.dp).semantics {
+        contentDescription = label
         progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
     }) {
-        val pitch = size.width / 19
+        val pitch = size.width / bars
         val width = (pitch - 4.dp.toPx()).coerceAtLeast(1f)
-        val contour = listOf(10, 13, 18, 29, 20, 39, 54, 36, 64, 46, 30, 51, 37, 24, 33, 22, 17, 12, 8)
-        repeat(19) { index ->
-            val height = if (decibels != null) (size.height * level * contour[index] / 64f).coerceAtLeast(5.dp.toPx()) else 5.dp.toPx()
-            drawRoundRect(if (decibels != null && fraction > .02f) (if (index % 3 == 0) p.meter else p.homeAction) else p.homeBorder,
-                Offset(index * pitch, (size.height - height) / 2), Size(width, height), CornerRadius(4.dp.toPx()))
+        for (index in 0 until bars) {
+            val lit = kotlin.math.abs(index - 9) < (fraction * 10).roundToInt()
+            val height = if (lit) size.height * (0.25f + 0.75f * (1f - kotlin.math.abs(index - 9) / 10f)) else 5.dp.toPx()
+            drawRoundRect(
+                color = if (lit) active else inactive,
+                topLeft = Offset(index * pitch + (pitch - width) / 2, (size.height - height) / 2),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(width / 2)
+            )
         }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Text(decibels?.let { "${it.roundToInt()} dBFS" } ?: "—", color = active, style = MaterialTheme.typography.labelMedium)
     }
 }
 
