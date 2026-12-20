@@ -1,11 +1,11 @@
 package io.github.teamclouday.androidMic.domain.streaming
 
 import android.content.Context
-import android.os.Messenger
 import io.github.teamclouday.androidMic.Mode
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
+import io.github.teamclouday.androidMic.domain.audio.AudioPacket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+
 
 // manage streaming data
 class MicStreamManager(
@@ -17,7 +17,7 @@ class MicStreamManager(
     endpointId: String?
 ) {
 
-    private var streamer: Streamer = when (mode) {
+    private val streamer: Streamer = when (mode) {
         Mode.WIFI -> {
             TcpStreamer.wifi(ctx, scope, ip!!, port!!)
         }
@@ -46,21 +46,14 @@ class MicStreamManager(
         }
     }
 
-
-    companion object {
-        const val STREAM_DELAY = 1L
-    }
-
-    fun connect(): Boolean {
+    suspend fun connect(): Boolean {
         return streamer.connect()
     }
 
     val failure get() = streamer.failure
 
-    fun observeConnection(observer: (Boolean) -> Unit) = streamer.observeConnection(observer)
-
-    fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
-        streamer.start(audioStream, tx)
+    fun start(audioStream: Flow<AudioPacket>, onEvent: (TransportEvent) -> Unit) {
+        streamer.start(audioStream, onEvent)
     }
 
     fun stop() {

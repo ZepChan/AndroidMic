@@ -1,32 +1,4 @@
 <resources>
-    <!--
-    Main UI
-    -->
-    <string name="connect">Connecter</string>
-    <string name="disconnect">Deconnecter</string>
-    <string name="turn_audio">Muter l\'audio</string>
-
-    <!--
-    Setting
-    -->
-    <string name="drawerHeader">Paramètre</string>
-    <string name="drawer_subtitle_connection">Connection</string>
-    <string name="drawer_subtitle_audio">Audio</string>
-    <string name="drawer_subtitle_other">Autre</string>
-
-    <string name="drawerMode">Mode de connection</string>
-    <string name="audio_source">Source audio</string>
-    <string name="drawerTheme">Thèmes</string>
-    <string name="dynamic_color">Couleur dynamique</string>
-
-    <string name="drawerVersion">Version</string>
-    <string name="reset">Réinitialiser</string>
-    <string name="save">Enregistrer</string>
-    <string name="cancel">Annuler</string>
-
-    <string name="mono">Mono</string>
-    <string name="stereo">Stéréo</string>
-
 
     <!--
     Error messages
@@ -48,7 +20,6 @@
     <string name="device_disconnected">Appareil déconnecté</string>
     <string name="recording_stopped">Arrêt de l\'enregistrement</string>
 
-
     <!--
     Service
     -->
@@ -58,34 +29,9 @@
     <string name="start_recording">Début enregistrement</string>
     <string name="stop_streaming">Arrêt stream</string>
     <string name="stop_recording">Arrêt enregistrement</string>
-    <string name="drawerIpPort">IP:PORT</string>
-    <string name="dialog_ip">IP</string>
-    <string name="dialog_port">PORT</string>
-    <string name="dialog_endpoint_id">Identifiant du point de terminaison</string>
-    <string name="sample_rate">Fréquence d\'échantillonnage</string>
-    <string name="channel_count">Nombre de canaux</string>
-    <string name="audio_format">Format audio</string>
     <string name="mute">Rendre muet</string>
     <string name="unmute">Réactiver le son</string>
 
-    <string name="mic_dashboard_ready">Microphone prêt à se connecter</string>
-    <string name="mic_dashboard_recording">Enregistrement en cours</string>
-    <string name="mic_dashboard_muted">Microphone coupé</string>
-    <string name="mic_dashboard_hint">Parlez dans votre téléphone</string>
-    <string name="mic_dashboard_connect_hint">Connectez-vous à votre Mac pour enregistrer</string>
     <string name="mic_dashboard_level">Niveau du microphone</string>
-    <string name="mic_dashboard_target">Ordinateur cible</string>
-    <string name="mic_dashboard_unset">Définir une adresse de connexion</string>
-    <string name="mic_dashboard_settings">Paramètres de connexion</string>
-    <string name="mic_dashboard_details">Détails et journal de connexion</string>
-    <string name="mic_dashboard_back">Retour</string>
-    <string name="mic_dashboard_clear">Effacer le journal</string>
-    <string name="mic_dashboard_empty">Aucun événement de connexion</string>
-    <string name="mic_dashboard_saved">Terminé</string>
-    <string name="mic_dashboard_host">Adresse IP du Mac</string>
-    <string name="mic_transport_title">Transport audio</string>
     <string name="mic_transport_usb_serial">USB série</string>
-    <string name="mic_transport_network_hint">Le son passe par le Wi-Fi, même si un câble USB est branché.</string>
-    <string name="mic_transport_serial_hint">Le son passe par la connexion USB série.</string>
-    <string name="mic_transport_adb_hint">Le son passe par la connexion de débogage USB.</string>
 </resources>

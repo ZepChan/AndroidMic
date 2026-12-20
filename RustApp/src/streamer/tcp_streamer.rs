@@ -163,7 +163,12 @@ impl StreamerTrait for TcpStreamer {
             TcpStreamerState::Streaming {
                 framed,
                 disconnect_loop_detecter: _,
-            } => match framed.next().await {
+            } => match tokio::time::timeout(MAX_WAIT_TIME, framed.next())
+                .await
+                .unwrap_or_else(|_| {
+                    warn!("TCP audio idle timeout, going back to listening");
+                    None
+                }) {
                 Some(Ok(frame)) => match AudioPacketMessage::decode(frame) {
                     Ok(packet) => {
                         let buffer_size = packet.buffer.len();
@@ -253,4 +258,72 @@ enum Outcome {
     Drop,
     /// unrecoverable protocol/device error, propagate to the runner
     Fatal(ConnectError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        audio::{AudioPacketFormat, AudioProcessParams, playout},
+        config::Config,
+    };
+
+    async fn phone(port: u16) -> TcpStream {
+        let mut phone = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        phone.write_all(CHECK_1.as_bytes()).await.unwrap();
+        let mut response = [0; CHECK_2.len()];
+        phone.read_exact(&mut response).await.unwrap();
+        assert_eq!(&response, CHECK_2.as_bytes());
+        phone
+    }
+
+    #[tokio::test]
+    async fn silent_peer_releases_port_for_reconnection_without_fin() {
+        let (writer, _reader) = playout::channel(8192);
+        let config = AudioStream::new(
+            writer,
+            AudioProcessParams::new(AudioPacketFormat::default(), Config::default()),
+            false,
+        );
+        let mut receiver = new(std::net::Ipv4Addr::LOCALHOST.into(), 0, config)
+            .await
+            .unwrap();
+        let first = tokio::spawn(phone(receiver.port));
+        assert!(matches!(
+            receiver.next().await.unwrap(),
+            Some(StreamerMsg::Connected { .. })
+        ));
+        let mut first = first.await.unwrap();
+        let packet = AudioPacketMessage {
+            buffer: vec![0; 440],
+            sample_rate: 44100,
+            channel_count: 1,
+            audio_format: 2,
+        }
+        .encode_to_vec();
+        // Healthy traffic stays connected across more than one idle timeout.
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            first
+                .write_all(&(packet.len() as u32).to_be_bytes())
+                .await
+                .unwrap();
+            first.write_all(&packet).await.unwrap();
+            assert!(receiver.next().await.unwrap().is_none());
+        }
+        // Keep the peer socket open: a Wi-Fi outage does not send FIN/RST.
+        let status = tokio::time::timeout(Duration::from_secs(3), receiver.next())
+            .await
+            .expect("silent connection prevented the receiver from listening again")
+            .unwrap();
+        assert!(matches!(status, Some(StreamerMsg::Listening { .. })));
+        let second = tokio::spawn(phone(receiver.port));
+        assert!(matches!(
+            receiver.next().await.unwrap(),
+            Some(StreamerMsg::Connected { .. })
+        ));
+        let _second = second.await.unwrap();
+    }
 }

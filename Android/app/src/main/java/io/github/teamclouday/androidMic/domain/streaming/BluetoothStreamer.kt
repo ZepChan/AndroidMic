@@ -1,6 +1,5 @@
 package io.github.teamclouday.androidMic.domain.streaming
 
-import Message.Messages
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
@@ -13,21 +12,18 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Messenger
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.google.protobuf.ByteString
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
+import io.github.teamclouday.androidMic.domain.audio.AudioPacket
 import io.github.teamclouday.androidMic.utils.chunked
 import io.github.teamclouday.androidMic.utils.ignore
 import io.github.teamclouday.androidMic.utils.toBigEndianU32
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 
 private const val TAG: String = "BluetoothStreamer"
@@ -92,7 +88,7 @@ class BluetoothStreamer(private val ctx: Context, val scope: CoroutineScope) : S
     }
 
     // connect to target device
-    override fun connect(): Boolean {
+    override suspend fun connect(): Boolean {
         // create socket
         socket = try {
             target?.createInsecureRfcommSocketToServiceRecord(myUUID)
@@ -118,7 +114,7 @@ class BluetoothStreamer(private val ctx: Context, val scope: CoroutineScope) : S
     }
 
     // stream data through socket
-    override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
+    override fun start(audioStream: Flow<AudioPacket>, onEvent: (TransportEvent) -> Unit) {
         streamJob?.cancel()
 
         streamJob = scope.launch {
@@ -126,16 +122,8 @@ class BluetoothStreamer(private val ctx: Context, val scope: CoroutineScope) : S
                 if (socket == null || socket?.isConnected != true) return@collect
 
                 try {
-                    val message = Messages.AudioPacketMessage.newBuilder()
-                        .setBuffer(ByteString.copyFrom(data.buffer))
-                        .setSampleRate(data.sampleRate)
-                        .setAudioFormat(data.audioFormat)
-                        .setChannelCount(data.channelCount)
-                        .build()
-                    val pack = message.toByteArray()
-
+                    val pack = PacketEncoder.payload(data)
                     socket!!.outputStream.write(pack.size.toBigEndianU32())
-
                     for (chunk in pack.chunked(1024)) {
                         socket!!.outputStream.write(chunk)
                     }
@@ -143,7 +131,7 @@ class BluetoothStreamer(private val ctx: Context, val scope: CoroutineScope) : S
                     socket!!.outputStream.flush()
                 } catch (e: IOException) {
                     Log.d(TAG, "stream: ${e.message}")
-                    delay(5)
+                    onEvent(TransportEvent.Disconnected)
                     disconnect()
                 } catch (e: Exception) {
                     Log.d(TAG, "stream: ${e.message}")

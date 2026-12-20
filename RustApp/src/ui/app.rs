@@ -1,6 +1,8 @@
+#[cfg(not(target_os = "macos"))]
+use std::net::{IpAddr, Ipv4Addr};
+
 use std::{
     fmt::{Debug, Display},
-    net::{IpAddr, Ipv4Addr},
     sync::Arc,
     time::Duration,
 };
@@ -11,6 +13,7 @@ use cpal::{
 };
 use iroh::SecretKey;
 use local_ip_address::list_afinet_netifas;
+#[cfg(not(target_os = "macos"))]
 use notify_rust::Notification;
 use tokio::sync::mpsc::Sender;
 
@@ -197,7 +200,9 @@ pub struct AppState {
     pub logs: Vec<markdown::Item>,
     log_path: String,
     pub system_tray: Option<SystemTray>,
+    #[cfg(not(target_os = "macos"))]
     has_shown_minimize_notification: bool,
+    #[cfg(not(target_os = "macos"))]
     launched_automatically: bool,
     pub endpoint_id: Option<String>,
 }
@@ -538,7 +543,9 @@ impl Application for AppState {
             logs: Vec::new(),
             log_path: flags.log_path.clone(),
             system_tray,
+            #[cfg(not(target_os = "macos"))]
             has_shown_minimize_notification: false,
+            #[cfg(not(target_os = "macos"))]
             launched_automatically: flags.launched_automatically,
             endpoint_id: None,
         };
@@ -690,6 +697,8 @@ impl Application for AppState {
                         error!("{e}");
                     }
 
+                    // Synchronous system notifications can re-enter the AppKit event loop.
+                    #[cfg(not(target_os = "macos"))]
                     if self.main_window.is_none() {
                         let address = format!(
                             "{}:{}",
@@ -969,6 +978,7 @@ impl Application for AppState {
                     self.about_window = None;
                 }
 
+                #[cfg(not(target_os = "macos"))]
                 if !self.launched_automatically && !self.has_shown_minimize_notification {
                     let _ = Notification::new()
                         .summary("AndroidMic")

@@ -1,32 +1,28 @@
 package io.github.teamclouday.androidMic.domain.streaming
 
-import Message.Messages
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Messenger
 import android.util.Log
-import com.google.protobuf.ByteString
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
-import io.github.teamclouday.androidMic.domain.service.Command
-import io.github.teamclouday.androidMic.domain.service.CommandData
-import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
-import io.github.teamclouday.androidMic.utils.toBigEndianU32
+import io.github.teamclouday.androidMic.domain.ConnectionFailure
+import io.github.teamclouday.androidMic.domain.audio.AudioPacket
+import java.io.DataInputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.DataInputStream
-import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.ConnectException
-import java.net.SocketTimeoutException
+import kotlinx.coroutines.runInterruptible
+
 
 class TcpStreamer(
     private val scope: CoroutineScope,
@@ -43,11 +39,6 @@ class TcpStreamer(
     private var streamJob: Job? = null
     override var failure: ConnectionFailure? = null
         private set
-    private var connectionObserver: (Boolean) -> Unit = {}
-
-    override fun observeConnection(observer: (Boolean) -> Unit) {
-        connectionObserver = observer
-    }
 
     companion object {
         private const val CONNECT_TIMEOUT_MS = 1500
@@ -92,8 +83,8 @@ class TcpStreamer(
         )
     }
 
-    override fun connect(): Boolean {
-        val connection = openConnection()
+    override suspend fun connect(): Boolean {
+        val connection = runInterruptible(Dispatchers.IO) { openConnection() }
         return synchronized(connectionLock) {
             if (closed) {
                 connection?.let(::closeSocket)
@@ -105,22 +96,13 @@ class TcpStreamer(
         }
     }
 
-    override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
+    override fun start(audioStream: Flow<AudioPacket>, onEvent: (TransportEvent) -> Unit) {
         streamJob?.cancel()
         streamJob = scope.launch(Dispatchers.IO) {
             audioStream.collect { data ->
                 val connection = socket ?: return@collect
                 try {
-                    val packet = Messages.AudioPacketMessage.newBuilder()
-                        .setBuffer(ByteString.copyFrom(data.buffer))
-                        .setSampleRate(data.sampleRate)
-                        .setAudioFormat(data.audioFormat)
-                        .setChannelCount(data.channelCount)
-                        .build()
-                        .toByteArray()
-
-                    // Write the length and payload together to avoid waiting for an ACK.
-                    connection.getOutputStream().write(packet.size.toBigEndianU32() + packet)
+                    connection.getOutputStream().write(PacketEncoder.plain(data))
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive()
                     Log.d(tag, "Stream disconnected: ${e.message}")
@@ -128,13 +110,13 @@ class TcpStreamer(
                     synchronized(connectionLock) {
                         if (socket === connection) socket = null
                     }
-                    connectionObserver(false)
+                    onEvent(if (retryOnDisconnect) TransportEvent.Reconnecting else TransportEvent.Disconnected)
                     // Keep draining the microphone while disconnected, so audio captured
                     // during the outage is never played after reconnection.
                     launch {
-                        if (retryOnDisconnect && !reconnect()) {
+                        if (retryOnDisconnect && !reconnect(onEvent)) {
                             currentCoroutineContext().ensureActive()
-                            tx.send(CommandData(Command.StopStream).toCommandMsg())
+                            onEvent(TransportEvent.RetryExhausted)
                         }
                     }
                 }
@@ -142,13 +124,13 @@ class TcpStreamer(
         }
     }
 
-    private suspend fun reconnect(): Boolean {
+    private suspend fun reconnect(onEvent: (TransportEvent) -> Unit): Boolean {
         val context = currentCoroutineContext()
         repeat(RECONNECT_ATTEMPTS) {
             delay(RECONNECT_DELAY_MS)
             val connection = openConnection() ?: return@repeat
             val accepted = synchronized(connectionLock) {
-                if (context.isActive) {
+                if (!closed && context.isActive) {
                     socket = connection
                     true
                 } else {
@@ -157,7 +139,7 @@ class TcpStreamer(
             }
             if (accepted) {
                 Log.i(tag, "Wi-Fi audio stream reconnected")
-                connectionObserver(true)
+                onEvent(TransportEvent.Restored)
                 return true
             }
             closeSocket(connection)
@@ -202,7 +184,6 @@ class TcpStreamer(
     override fun isAlive(): Boolean {
         return socket?.let { it.isConnected && !it.isClosed } == true
     }
-
 
     private fun openConnection(): Socket? {
         failure = null

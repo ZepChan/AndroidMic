@@ -60,7 +60,7 @@ class HomeNavigationTest {
         compose.onNodeWithText("AndroidMic").assertIsDisplayed()
         compose.runOnIdle {
             shadowOf(compose.activity).setIsTaskRoot(false)
-            assertEquals(SessionPhase.Live, compose.activity.vm.phase.value)
+            assertEquals(SessionPhase.Live, compose.activity.vm.connection.value.phase)
             compose.activity.onBackPressedDispatcher.onBackPressed()
             assertTrue(shadowOf(compose.activity).isTaskMovedToBack)
             assertFalse(compose.activity.isFinishing)
@@ -70,9 +70,9 @@ class HomeNavigationTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.runOnIdle {
-            assertEquals(SessionPhase.Live, compose.activity.vm.phase.value)
-            assertTrue(compose.activity.vm.isStreamStarted.value)
-            assertTrue(compose.activity.vm.isButtonConnectClickable.value)
+            assertEquals(SessionPhase.Live, compose.activity.vm.connection.value.phase)
+            assertTrue(compose.activity.vm.connection.value.live)
+            assertTrue(compose.activity.vm.connection.value.serviceReady)
         }
     }
 

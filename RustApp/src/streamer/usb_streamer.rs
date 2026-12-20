@@ -14,7 +14,7 @@ use crate::{
         CHECK_2, WriteError,
         message::{MessageWrapper, message_wrapper::Payload},
         usb::aoa::{
-            AccessoryDeviceExt, AccessoryDeviceInfoExt, AccessoryInterfaceExt, AccessoryStrings,
+            AccessoryControlExt, AccessoryDeviceExt, AccessoryDeviceInfoExt, AccessoryStrings,
         },
     },
 };
@@ -59,8 +59,11 @@ async fn switch_to_accessory(device_info: &nusb::DeviceInfo) -> Result<(), Conne
         .await
         .map_err(|e| ConnectError::CantOpenUsbHandle(e.into()))?;
 
-    // claim the interface
-    let mut iface = device
+    // On macOS, AOA requests use device EP0 without claiming an MTP/ADB interface.
+    #[cfg(target_os = "macos")]
+    let mut control = device;
+    #[cfg(not(target_os = "macos"))]
+    let mut control = device
         .claim_interface(0)
         .await
         .map_err(|e| ConnectError::CantClaimUsbInterface(e.into()))?;
@@ -78,22 +81,78 @@ async fn switch_to_accessory(device_info: &nusb::DeviceInfo) -> Result<(), Conne
         serial: "34335e34-bccf-11eb-8529-0242ac130003".to_string(),
     };
 
-    iface
+    control
         .start_accessory(&strings)
         .await
         .map_err(ConnectError::CantSwitchUsbAOAMode)?;
 
     info!(
-        "USB device {} (address=0x{:X}) switched to accessory mode",
+        "Sent AOA START to USB device {} (address=0x{:X})",
         device_info.product_string().unwrap_or("unknown"),
         device_info.device_address()
     );
 
-    drop(device); // disconnect the device
+    drop(control);
     Ok(())
 }
 
-pub async fn new(stream_config: AudioStream) -> Result<UsbStreamer, ConnectError> {
+#[cfg(target_os = "macos")]
+async fn accessory_device() -> Result<nusb::DeviceInfo, ConnectError> {
+    // Select a physical port explicitly: AOA changes the VID/PID and may change the serial.
+    let location = std::env::var("ANDROID_MIC_USB_LOCATION").map_err(|_| {
+        ConnectError::NoUsbDevice(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Set ANDROID_MIC_USB_LOCATION to the target USB locationID in hexadecimal before connecting",
+        ))
+    })?;
+    let location = u32::from_str_radix(location.strip_prefix("0x").unwrap_or(&location), 16)
+        .map_err(|_| {
+            ConnectError::NoUsbDevice(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "ANDROID_MIC_USB_LOCATION must be a hexadecimal USB locationID",
+            ))
+        })?;
+
+    let target = nusb::list_devices()
+        .await
+        .map_err(|e| ConnectError::NoUsbDevice(e.into()))?
+        .find(|device| device.location_id() == location)
+        .ok_or_else(|| {
+            ConnectError::NoUsbDevice(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("No USB device at selected location 0x{location:08X}"),
+            ))
+        })?;
+
+    if target.in_accessory_mode() {
+        return Ok(target);
+    }
+
+    switch_to_accessory(&target).await?;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(device) = nusb::list_devices()
+                .await
+                .map_err(|e| ConnectError::NoUsbDevice(e.into()))?
+                .find(|device| device.location_id() == location && device.in_accessory_mode())
+            {
+                return Ok(device);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .map_err(|_| {
+        ConnectError::NoUsbDevice(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("USB device at 0x{location:08X} did not re-enumerate in accessory mode within 5 seconds"),
+        ))
+    })?
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn accessory_device() -> Result<nusb::DeviceInfo, ConnectError> {
     // first try to switch any connected device to accessory mode
     for device in nusb::list_devices()
         .await
@@ -110,21 +169,21 @@ pub async fn new(stream_config: AudioStream) -> Result<UsbStreamer, ConnectError
         }
     }
 
-    let (device_info, endpoints, reader, writer) = {
-        let device_info = match nusb::list_devices()
-            .await
-            .map_err(|e| ConnectError::NoUsbDevice(e.into()))?
-            .find(|d| d.in_accessory_mode())
-        {
-            Some(info) => info,
-            None => {
-                return Err(ConnectError::NoUsbDevice(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "No USB device found in accessory mode.\nIf this is your first connection attempt, the device has been switched to accessory mode.\nPlease click Connect again to establish the connection.",
-                )));
-            }
-        };
+    nusb::list_devices()
+        .await
+        .map_err(|e| ConnectError::NoUsbDevice(e.into()))?
+        .find(|d| d.in_accessory_mode())
+        .ok_or_else(|| {
+            ConnectError::NoUsbDevice(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "No USB device found in accessory mode.\nIf this is your first connection attempt, the device has been switched to accessory mode.\nPlease click Connect again to establish the connection.",
+            ))
+        })
+}
 
+pub async fn new(stream_config: AudioStream) -> Result<UsbStreamer, ConnectError> {
+    let (device_info, endpoints, reader, writer) = {
+        let device_info = accessory_device().await?;
         let device = device_info
             .open()
             .await

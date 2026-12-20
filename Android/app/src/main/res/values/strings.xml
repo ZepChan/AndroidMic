@@ -2,46 +2,6 @@
     <string name="app_name" translatable="false">AndroidMic</string>
 
     <!--
-    Main UI
-    -->
-    <string name="connect">Connect</string>
-    <string name="disconnect">Disconnect</string>
-    <string name="turn_audio">Mute Audio</string>
-
-    <!--
-    Setting
-    -->
-    <string name="drawerHeader">Setting</string>
-    <string name="drawer_subtitle_connection">Connection</string>
-    <string name="drawer_subtitle_audio">Audio</string>
-    <string name="drawer_subtitle_other">Other</string>
-
-
-    <string name="drawerMode">Connection mode</string>
-
-    <string name="drawerIpPort">IP:PORT</string>
-    <string name="dialog_ip">IP</string>
-    <string name="dialog_port">PORT</string>
-    <string name="dialog_endpoint_id">Endpoint ID</string>
-
-
-    <string name="sample_rate">Sample Rate</string>
-    <string name="channel_count">Channel Count</string>
-    <string name="audio_format">Audio Format</string>
-    <string name="audio_source">Audio Source</string>
-
-    <string name="drawerTheme">Themes</string>
-    <string name="dynamic_color">Dynamic color</string>
-    <string name="drawerVersion">Version</string>
-
-    <string name="reset">Reset</string>
-    <string name="save">Save</string>
-    <string name="cancel">Cancel</string>
-
-    <string name="mono">Mono</string>
-    <string name="stereo">Stereo</string>
-
-    <!--
     Error messages
     -->
     <string name="invalid_ip_port">IP:PORT invalid</string>
@@ -71,28 +31,9 @@
     <string name="stop_streaming">Stop streaming</string>
     <string name="stop_recording">Stop recording</string>
 
-
     <string name="mute">Mute</string>
     <string name="unmute">Unmute</string>
 
-    <string name="mic_dashboard_ready">Microphone ready to connect</string>
-    <string name="mic_dashboard_recording">Listening</string>
-    <string name="mic_dashboard_muted">Microphone muted</string>
-    <string name="mic_dashboard_hint">Speak into your phone</string>
-    <string name="mic_dashboard_connect_hint">Connect to your Mac to start recording</string>
     <string name="mic_dashboard_level">Microphone level</string>
-    <string name="mic_dashboard_target">Connection target</string>
-    <string name="mic_dashboard_unset">Set a connection address</string>
-    <string name="mic_dashboard_settings">Connection settings</string>
-    <string name="mic_dashboard_details">Connection details and logs</string>
-    <string name="mic_dashboard_back">Back</string>
-    <string name="mic_dashboard_clear">Clear logs</string>
-    <string name="mic_dashboard_empty">No connection events yet</string>
-    <string name="mic_dashboard_saved">Done</string>
-    <string name="mic_dashboard_host">Mac IP address</string>
-    <string name="mic_transport_title">Audio transport</string>
     <string name="mic_transport_usb_serial">USB serial</string>
-    <string name="mic_transport_network_hint">Audio goes over Wi-Fi even when a USB cable is plugged in.</string>
-    <string name="mic_transport_serial_hint">Audio goes through the USB serial connection.</string>
-    <string name="mic_transport_adb_hint">Audio goes through the USB debugging connection.</string>
 </resources>

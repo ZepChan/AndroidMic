@@ -4,27 +4,15 @@ package io.github.teamclouday.androidMic.domain.service
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import io.github.teamclouday.androidMic.R
 import io.github.teamclouday.androidMic.ui.MainActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 const val CHANNEL_ID = "Service"
 
 const val NOTIF_ID = 3
 
 class MessageUi(private val ctx: ForegroundService) {
-    // show message on UI
-    fun showMessage(message: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-
     fun getNotification(isMuted: Boolean): Notification {
         // launch activity
         val launchIntent = Intent(ctx, MainActivity::class.java).apply {

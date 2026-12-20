@@ -1,13 +1,11 @@
 package io.github.teamclouday.androidMic
 
+import kotlinx.coroutines.flow.map
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import io.github.teamclouday.androidMic.ChannelCount.Mono
-import io.github.teamclouday.androidMic.ui.utils.UiHelper
 import io.github.teamclouday.androidMic.utils.PreferencesManager
 import io.github.teamclouday.androidMic.utils.PreferencesManager.Companion.editor
 
@@ -23,11 +21,17 @@ data class RecordingParameters(
     val audioSource: AudioSource = AudioSource.Mic,
 )
 
-/**
- * Rules: key should be upper case snake case
- * Ex: SAMPLE_RATE
- * The key should match the name in the app state
- */
+data class AppSettings(
+    val mode: Mode,
+    val ip: String,
+    val port: String,
+    val endpointId: String,
+    val computerConfigured: Boolean,
+    val theme: Themes,
+    val dynamicColor: Boolean,
+    val recording: RecordingParameters,
+)
+
 class AppPreferences(
     context: Context
 ) : PreferencesManager(context, "settings") {
@@ -57,6 +61,23 @@ class AppPreferences(
     val channelCount = enumPreference("channelCount", Mono)
     val audioFormat = enumPreference("audioFormat", AudioFormat.I16)
     val audioSource = enumPreference("audioSource", AudioSource.Mic)
+
+    // Decode every field from the same committed DataStore revision.
+    val settings = dataStore.data.map { snapshot ->
+        AppSettings(
+            mode = mode.readFrom(snapshot),
+            ip = ip.readFrom(snapshot),
+            port = port.readFrom(snapshot),
+            endpointId = endpointId.readFrom(snapshot),
+            computerConfigured = computerConfigured.readFrom(snapshot),
+            theme = theme.readFrom(snapshot),
+            dynamicColor = dynamicColor.readFrom(snapshot),
+            recording = RecordingParameters(
+                sampleRate.readFrom(snapshot), channelCount.readFrom(snapshot),
+                audioFormat.readFrom(snapshot), audioSource.readFrom(snapshot),
+            ),
+        )
+    }
 
     /** Reset and undo touch only recording parameters, in a single DataStore transaction. */
     suspend fun saveRecordingParameters(parameters: RecordingParameters): RecordingParameters {
@@ -162,21 +183,5 @@ enum class AudioFormat(val value: Int, val description: String) {
 
 enum class ChannelCount(val value: Int) {
     Mono(1),
-    Stereo(2);
-
-    @Composable
-    fun getString(): String {
-
-        return when (this) {
-            Mono -> stringResource(R.string.mono)
-            Stereo -> stringResource(R.string.stereo)
-        }
-    }
-
-    fun getString(uiHelper: UiHelper): String {
-        return when (this) {
-            Mono -> uiHelper.getString(R.string.mono)
-            Stereo -> uiHelper.getString(R.string.stereo)
-        }
-    }
+    Stereo(2)
 }

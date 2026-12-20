@@ -10,8 +10,6 @@ import android.os.Messenger
 import android.util.Log
 import io.github.teamclouday.androidMic.domain.service.BIND_SERVICE_ACTION
 import io.github.teamclouday.androidMic.domain.service.ForegroundService
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 
 
 private const val TAG = "AndroidMicApp"
@@ -25,15 +23,10 @@ class AndroidMicApp : Application() {
         var isBound = false
     }
 
-    private val scope = MainScope()
     override fun onCreate() {
         super.onCreate()
 
         appModule = AppModuleImpl(this)
-
-        scope.launch {
-            appModule.appPreferences.preload()
-        }
     }
 
     private val bindingOwners = mutableMapOf<Activity, () -> Unit>()

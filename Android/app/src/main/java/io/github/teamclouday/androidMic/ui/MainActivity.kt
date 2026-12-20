@@ -1,6 +1,7 @@
 package io.github.teamclouday.androidMic.ui
 
 import android.os.Bundle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -27,10 +28,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val theme = vm.prefs.theme.getAsState().value
+            val settings = vm.settings.collectAsStateWithLifecycle().value ?: return@setContent
             AndroidMicTheme(
-                theme = theme,
-                dynamicColor = vm.prefs.dynamicColor.getAsState().value
+                theme = settings.theme,
+                dynamicColor = settings.dynamicColor
             ) {
                 val darkSystemBarIcons = MaterialTheme.colorScheme.background.luminance() > 0.5f
                 SideEffect {
@@ -39,7 +40,7 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = darkSystemBarIcons
                 }
 
-                CompactMicScreen(vm, openAppSettings = ::openAppSettings, onLeaveApp = { moveTaskToBack(true) })
+                CompactMicScreen(vm, settings, openAppSettings = ::openAppSettings, onLeaveApp = { moveTaskToBack(true) })
             }
         }
     }

@@ -1,8 +1,6 @@
 package io.github.teamclouday.androidMic.utils
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -13,20 +11,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.teamclouday.androidMic.utils.PreferencesManager.Companion.editor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
 
 abstract class PreferencesManager(private val context: Context, name: String) {
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = name)
     protected val dataStore get() = context.dataStore
-
-    suspend fun preload() {
-        dataStore.data.first()
-    }
 
     protected fun stringPreference(key: String, default: String = "") =
         StringPreference(dataStore, key, default)
@@ -72,15 +64,9 @@ abstract class Preference<T>(
 
     private val flow = dataStore.data.map { with(it) { read() } ?: default }.distinctUntilChanged()
 
-    fun getFlow() = flow
-
     suspend fun get() = flow.first()
-    fun getBlocking() = runBlocking { get() }
 
-    @Composable
-    fun getAsState() = flow.collectAsStateWithLifecycle(initialValue = remember {
-        getBlocking()
-    })
+    internal fun readFrom(snapshot: Preferences): T = snapshot.read()
 
     suspend fun update(value: T) = dataStore.editor {
         this@Preference.value = value
@@ -152,5 +138,3 @@ class SetPreference(
 ) : BasePreference<Set<String>>(dataStore, default) {
     override val key = stringSetPreferencesKey(key)
 }
-
-

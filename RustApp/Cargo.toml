@@ -92,7 +92,6 @@ libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "b713738bb8
     "about",
     "a11y",
 ] }
-notify-rust = "4"
 byteorder = "1"
 nusb = { version = "0.2", optional = true, features = ["tokio", "smol"] }
 serde_with = "3"
@@ -123,6 +122,9 @@ tokio-stream = "0.1"
 iroh = "1"
 bytes = "1"
 data-encoding = "2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust = "4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 mslnk = "0.1"

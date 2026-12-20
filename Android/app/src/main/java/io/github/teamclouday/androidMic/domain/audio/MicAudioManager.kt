@@ -11,15 +11,10 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
-import android.os.Build
 import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -28,13 +23,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
-
 private const val TAG: String = "MicAM"
 
 // manage microphone recording
 class MicAudioManager(
     ctx: Context,
-    val scope: CoroutineScope,
     val sampleRate: Int,
     val audioFormat: Int,
     val channelCount: Int,
@@ -60,7 +53,6 @@ class MicAudioManager(
     private val buffer: ByteArray
     private val bufferFloat: FloatArray
     private val bufferFloatConvert: ByteBuffer
-    private var streamJob: Job? = null
 
     // reading the mic on a normal priority thread adds scheduling jitter
     private val captureDispatcher = Executors.newSingleThreadExecutor { r ->
@@ -70,7 +62,7 @@ class MicAudioManager(
         }, "AndroidMic capture")
     }.asCoroutineDispatcher()
 
-    private var isMuted = false
+    @Volatile private var isMuted = false
 
     // true when the unprocessed source was requested but the device can't provide it
     var isUnprocessedFallback = false
@@ -159,8 +151,7 @@ class MicAudioManager(
 
     // audio stream publisher
     fun audioStream(): Flow<AudioPacket> = channelFlow {
-        // launch in scope so infinite loop will be canceled when scope exits
-        streamJob = scope.launch(captureDispatcher) {
+        launch(captureDispatcher) {
             while (true) {
 
                 if (recorder.state != AudioRecord.STATE_INITIALIZED || recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -214,10 +205,6 @@ class MicAudioManager(
                 )
             }
         }
-
-        awaitClose {
-            streamJob?.cancel()
-        }
     }
 
     fun mute() {
@@ -243,7 +230,6 @@ class MicAudioManager(
     // shutdown manager
     // should not call any methods after calling
     fun shutdown() {
-        streamJob?.cancel()
         recorder.stop()
         recorder.release()
         effects.forEach { it.release() }
@@ -267,7 +253,7 @@ class MicAudioManager(
     }
 
     private fun isUnprocessedSource(source: Int): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && source == MediaRecorder.AudioSource.UNPROCESSED
+        return source == MediaRecorder.AudioSource.UNPROCESSED
     }
 
     private fun isUnprocessedSupported(ctx: Context): Boolean {

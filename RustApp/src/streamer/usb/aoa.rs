@@ -5,14 +5,17 @@ use std::{
 };
 
 use nusb::{
-    Device, DeviceInfo, Interface,
+    Device, DeviceInfo,
     descriptors::TransferType,
     transfer::{ControlIn, ControlOut, ControlType, Direction, Recipient},
 };
 
+#[cfg(target_os = "macos")]
+use nusb::Device as AccessoryControl;
+#[cfg(not(target_os = "macos"))]
+use nusb::Interface as AccessoryControl;
+
 const USB_AOA_VID: u16 = 0x18D1;
-const USB_AOA_PID_MIN: u16 = 0x2D00;
-const USB_AOA_PID_MAX: u16 = 0x2D05;
 
 const ACCESSORY_STRING_MANUFACTURER: u16 = 0x00;
 const ACCESSORY_STRING_MODEL: u16 = 0x01;
@@ -43,7 +46,7 @@ pub trait AccessoryDeviceInfoExt {
 impl AccessoryDeviceInfoExt for DeviceInfo {
     fn in_accessory_mode(&self) -> bool {
         self.vendor_id() == USB_AOA_VID
-            && (USB_AOA_PID_MIN..=USB_AOA_PID_MAX).contains(&self.product_id())
+            && matches!(self.product_id(), 0x2D00 | 0x2D01 | 0x2D04 | 0x2D05)
     }
 }
 
@@ -78,7 +81,7 @@ impl AccessoryDeviceExt for Device {
     }
 }
 
-pub trait AccessoryInterfaceExt {
+pub trait AccessoryControlExt {
     // Get the protocol version supported by the device.
     async fn get_protocol(&mut self, timeout: Duration) -> Result<u16, Error>;
 
@@ -100,7 +103,7 @@ pub trait AccessoryInterfaceExt {
     async fn start_accessory(&mut self, accessory: &AccessoryStrings) -> Result<u16, Error>;
 }
 
-impl AccessoryInterfaceExt for Interface {
+impl AccessoryControlExt for AccessoryControl {
     async fn get_protocol(&mut self, timeout: Duration) -> Result<u16, Error> {
         let req = ControlIn {
             control_type: ControlType::Vendor,

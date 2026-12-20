@@ -1,8 +1,9 @@
 package io.github.teamclouday.androidMic.domain.service
 
+import io.github.teamclouday.androidMic.domain.ConnectionFailure
 import android.os.Bundle
 import android.os.Message
-import io.github.teamclouday.androidMic.AppPreferences
+import io.github.teamclouday.androidMic.AppSettings
 import io.github.teamclouday.androidMic.AudioFormat
 import io.github.teamclouday.androidMic.AudioSource
 import io.github.teamclouday.androidMic.ChannelCount
@@ -10,8 +11,8 @@ import io.github.teamclouday.androidMic.Dialogs
 import io.github.teamclouday.androidMic.Mode
 import io.github.teamclouday.androidMic.SampleRates
 import io.github.teamclouday.androidMic.utils.Either
-import io.github.teamclouday.androidMic.utils.checkIp
-import io.github.teamclouday.androidMic.utils.checkPort
+import io.github.teamclouday.androidMic.utils.validIp
+import io.github.teamclouday.androidMic.utils.validPort
 
 /**
  * Service -> UI
@@ -87,21 +88,18 @@ data class CommandData(
             )
         }
 
-        suspend fun fromPref(
-            prefs: AppPreferences,
-            command: Command
-        ): Either<CommandData, Dialogs> {
-            val ip = prefs.ip.get()
-            val port = prefs.port.get()
-            val endpointId = prefs.endpointId.get()
-            val mode = prefs.mode.get()
-            val audioSource = prefs.audioSource.get()
+        fun fromSettings(settings: AppSettings, command: Command): Either<CommandData, Dialogs> {
+            val mode = settings.mode
+            val port = settings.port
+            val ip = settings.ip
+            val endpointId = settings.endpointId
+            val audioSource = settings.recording.audioSource
 
             val data = CommandData(
                 command = command,
-                sampleRate = prefs.sampleRate.get(),
-                channelCount = prefs.channelCount.get(),
-                audioFormat = prefs.audioFormat.get(),
+                sampleRate = settings.recording.sampleRate,
+                channelCount = settings.recording.channelCount,
+                audioFormat = settings.recording.audioFormat,
                 audioSource = audioSource.getSource(),
                 forceUnprocessed = audioSource == AudioSource.UnprocessedForced,
                 mode = mode
@@ -109,13 +107,13 @@ data class CommandData(
 
             when (mode) {
                 Mode.WIFI, Mode.UDP, Mode.QUIC -> {
-                    if (!checkIp(ip) || !checkPort(port)) {
+                    if (!validIp(ip) || !validPort(port)) {
 
                         return Either.Right(Dialogs.IpPort)
                     }
 
                     if (mode == Mode.QUIC) {
-                        if (endpointId.isEmpty()) {
+                        if (endpointId.isBlank()) {
                             return Either.Right(Dialogs.EndpointId)
                         }
                         data.endpointId = endpointId
@@ -130,7 +128,7 @@ data class CommandData(
                 }
 
                 Mode.ADB -> {
-                    if (!checkPort(port)) {
+                    if (!validPort(port)) {
                         return Either.Right(Dialogs.Port)
                     }
                     data.port = try {
@@ -183,7 +181,7 @@ enum class ResponseKind {
 }
 
 enum class SessionPhase { Idle, Connecting, Live, Reconnecting, Failed }
-enum class ConnectionFailure { Refused, Timeout, Offline, Address, Response, Accessory }
+
 
 private enum class ConnectionState {
     Connected,

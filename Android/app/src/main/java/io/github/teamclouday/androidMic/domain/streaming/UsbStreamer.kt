@@ -1,6 +1,5 @@
 package io.github.teamclouday.androidMic.domain.streaming
 
-import Message.Messages
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,27 +7,25 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
-import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
-import com.google.protobuf.ByteString
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
+import io.github.teamclouday.androidMic.domain.audio.AudioPacket
 import io.github.teamclouday.androidMic.utils.toBigEndianU32
+import java.io.DataInputStream
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withTimeout
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import kotlinx.coroutines.withTimeoutOrNull
 
 
 private const val TAG: String = "USB streamer"
@@ -41,13 +38,11 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
 
     private var streamJob: Job? = null
     @Volatile private var connected = false
-    private var closed = false
+    @Volatile private var listener: ((TransportEvent) -> Unit)? = null
+    private val permission = CompletableDeferred<Boolean>()
+    private val usbManager = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
+    @Volatile private var closed = false
     private var receiverRegistered = false
-    private var connectionObserver: (Boolean) -> Unit = {}
-
-    override fun observeConnection(observer: (Boolean) -> Unit) {
-        connectionObserver = observer
-    }
 
     private var accessory: UsbAccessory? = null
     private var accessoryPfd: ParcelFileDescriptor? = null
@@ -70,18 +65,11 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
 
                 if (acc == accessory) {
                     connected = false
-                    connectionObserver(false)
+                    listener?.invoke(TransportEvent.Disconnected)
                     shutdown()
                 }
             } else if (action == USB_PERMISSION) {
-                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                if (granted) {
-                    Log.d(TAG, "permission granted")
-                    val usbManager = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
-                    openAccessory(usbManager)
-                } else {
-                    Log.d(TAG, "permission denied")
-                }
+                permission.complete(usbManager.hasPermission(accessory))
             }
         }
     }
@@ -89,7 +77,6 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
     // init everything
     init {
         // Validate before registering: a missing accessory must not leak a receiver.
-        val usbManager = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val accessoryList = usbManager.accessoryList
         require(!accessoryList.isNullOrEmpty()) { "No USB device detected" }
         accessory = accessoryList[0]
@@ -105,23 +92,10 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
             "choose USB accessory: ${accessory?.manufacturer} ${accessory?.model} ${accessory?.version}"
         )
 
-        // check permission and open accessory if already granted
-        if (!usbManager.hasPermission(accessory)) {
-            Log.d(TAG, "requesting permission")
-            usbManager.requestPermission(
-                accessory, PendingIntent.getBroadcast(
-                    ctx, 0, Intent(USB_PERMISSION), PendingIntent.FLAG_IMMUTABLE
-                )
-            )
-        } else {
-            // Permission already granted, open accessory immediately
-            Log.d(TAG, "permission already granted")
-            openAccessory(usbManager)
-        }
     }
 
     @Synchronized
-    private fun openAccessory(usbManager: UsbManager) {
+    private fun openAccessory() {
         if (closed || accessoryPfd != null) return
         val pfd = usbManager.openAccessory(accessory)
         val fd = pfd?.fileDescriptor
@@ -134,10 +108,17 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
         accessoryPfd = pfd
         outputStream = FileOutputStream(fd)
         inputStream = FileInputStream(fd)
-        Log.d(TAG, "USB accessory opened successfully")
     }
 
-    override fun connect(): Boolean {
+    override suspend fun connect(): Boolean {
+        if (closed) return false
+        if (!usbManager.hasPermission(accessory)) {
+            val intent = Intent(USB_PERMISSION).setPackage(ctx.packageName)
+            usbManager.requestPermission(accessory,
+                PendingIntent.getBroadcast(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+            if (!permission.await()) return false
+        }
+        openAccessory()
         val outStream = outputStream
         val inStream = inputStream
 
@@ -147,16 +128,7 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
         }
 
         return try {
-            // Send connect message
-            val message = Messages.MessageWrapper.newBuilder()
-                .setConnect(
-                    Messages.ConnectMessage.newBuilder()
-                        .build()
-                )
-                .build()
-
-            val pack = message.toByteArray()
-
+            val pack = PacketEncoder.connect()
             // Write size header and message
             outStream.write(pack.size.toBigEndianU32())
             outStream.write(pack)
@@ -167,42 +139,17 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
             // Wait for response with timeout using coroutines
             val buff = ByteArray(CHECK_2.length)
 
-            val success = runBlocking {
-                try {
-                    withTimeout(1500L) {
-                        runInterruptible {
-                            var totalBytesRead = 0
-                            while (totalBytesRead < buff.size) {
-                                val bytesRead = inStream.read(
-                                    buff,
-                                    totalBytesRead,
-                                    buff.size - totalBytesRead
-                                )
-                                Log.d(TAG, "connect: read $bytesRead bytes from input stream")
-
-                                if (bytesRead > 0) {
-                                    totalBytesRead += bytesRead
-                                } else if (bytesRead == -1) {
-                                    throw Exception("Stream closed")
-                                }
-                            }
-
-                            buff.contentEquals(CHECK_2.toByteArray())
-                        }
-                    }
-                } catch (_: TimeoutCancellationException) {
-                    Log.e(TAG, "connect: timeout waiting for response")
-                    false
-                } catch (e: Exception) {
-                    Log.e(TAG, "connect: ${e.message}", e)
-                    false
-                }
-            }
-
+            val success = withTimeoutOrNull(1500L) {
+                runInterruptible { DataInputStream(inStream).readFully(buff) }
+                buff.contentEquals(CHECK_2.toByteArray())
+            } ?: false
             Log.d(TAG, "connect: handshake ${if (success) "successful" else "failed"}")
-            connected = success
-            success
+            synchronized(this) {
+                connected = success && !closed
+                connected
+            }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "connect: ${e.message}", e)
             false
         }
@@ -219,6 +166,8 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
     @Synchronized
     override fun shutdown() {
         closed = true
+        permission.complete(false)
+        listener = null
         disconnect()
         if (receiverRegistered) {
             ctx.unregisterReceiver(receiver)
@@ -233,45 +182,23 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
         accessoryPfd = null
     }
 
-    override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
+    override fun start(audioStream: Flow<AudioPacket>, onEvent: (TransportEvent) -> Unit) {
         streamJob?.cancel()
 
+        listener = onEvent
+        if (!connected) return onEvent(TransportEvent.Disconnected)
         streamJob = scope.launch(Dispatchers.IO) {
             try {
                 audioStream.collect { data ->
                     val output = outputStream ?: throw java.io.IOException("USB accessory disconnected")
-                    val message = Messages.MessageWrapper.newBuilder()
-                        .setAudioPacket(
-                            Messages.AudioPacketMessageOrdered.newBuilder()
-                                .setSequenceNumber(sequenceIdx++)
-                                .setAudioPacket(
-                                    Messages.AudioPacketMessage.newBuilder()
-                                        .setBuffer(ByteString.copyFrom(data.buffer))
-                                        .setSampleRate(data.sampleRate)
-                                        .setAudioFormat(data.audioFormat)
-                                        .setChannelCount(data.channelCount)
-                                )
-                                .build()
-                        )
-                        .build()
-
-                    val pack = message.toByteArray()
-
-//                    Log.d(TAG, "usb stream: sending ${pack.size} bytes")
-
-                    // one usb transfer per packet
-                    val out = ByteArray(4 + pack.size)
-                    System.arraycopy(pack.size.toBigEndianU32(), 0, out, 0, 4)
-                    System.arraycopy(pack, 0, out, 4, pack.size)
-
-                    output.write(out)
+                    output.write(PacketEncoder.ordered(data, sequenceIdx++))
                     output.flush()
                 }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 connected = false
                 Log.d(TAG, "stream: ${e.message}")
-                connectionObserver(false)
+                listener?.invoke(TransportEvent.Disconnected)
             }
         }
     }
@@ -284,6 +211,5 @@ class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) :
     override fun isAlive(): Boolean {
         return connected
     }
-
 
 }

@@ -1,4 +1,4 @@
-package io.github.teamclouday.androidMic.domain.service
+package io.github.teamclouday.androidMic.domain.audio
 
 import android.media.AudioFormat
 import java.nio.ByteBuffer

@@ -1,6 +1,5 @@
 package io.github.teamclouday.androidMic.utils
 
-import java.net.InetSocketAddress
 
 // helper function to ignore some exceptions
 inline fun ignore(body: () -> Unit) {
@@ -12,33 +11,10 @@ inline fun ignore(body: () -> Unit) {
 }
 
 
-fun checkIp(ip: String): Boolean {
-    return try {
-        InetSocketAddress(ip, 6000)
-        true
-    } catch (_: Exception) {
-        false
-    }
+internal fun validIp(value: String) = value.split('.').let { parts ->
+    parts.size == 4 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) && it.toIntOrNull() in 0..255 }
 }
-
-fun checkPort(portStr: String): Boolean {
-
-    if (portStr.isEmpty()) {
-        return false
-    }
-
-    val port = try {
-        portStr.toInt()
-    } catch (_: NumberFormatException) {
-        return false
-    }
-    return try {
-        InetSocketAddress("127.0.0.1", port)
-        true
-    } catch (_: Exception) {
-        false
-    }
-}
+internal fun validPort(value: String) = value.isNotEmpty() && value.all(Char::isDigit) && value.toIntOrNull() in 1..65535
 
 fun Int.toBigEndianU32(): ByteArray {
     val unsigned = this.toLong() and 0xFFFFFFFFL

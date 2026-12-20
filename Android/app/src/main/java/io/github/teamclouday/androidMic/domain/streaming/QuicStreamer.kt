@@ -1,18 +1,16 @@
-
 package io.github.teamclouday.androidMic.domain.streaming
 
-import Message.Messages
-import android.os.Messenger
 import android.util.Log
-import com.google.protobuf.ByteString
 import computer.iroh.Connection
 import computer.iroh.Endpoint
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointId
 import computer.iroh.EndpointOptions
 import computer.iroh.presetN0
-import io.github.teamclouday.androidMic.domain.service.AudioPacket
-import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
+import io.github.teamclouday.androidMic.domain.ConnectionFailure
+import io.github.teamclouday.androidMic.domain.audio.AudioPacket
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +20,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Duration.Companion.milliseconds
+
 
 private const val TAG = "QuicStreamer"
 
@@ -40,17 +37,13 @@ class QuicStreamer(
     private val directAddresses: List<String>
 ) : Streamer {
 
+    private var closed = false
     private var endpoint: Endpoint? = null
-    private var connection: Connection? = null
+    @Volatile private var connection: Connection? = null
 
     private var streamJob: Job? = null
     override var failure: ConnectionFailure? = null
         private set
-    private var connectionObserver: (Boolean) -> Unit = {}
-
-    override fun observeConnection(observer: (Boolean) -> Unit) {
-        connectionObserver = observer
-    }
 
     private val sequenceIdx = AtomicInteger(0)
 
@@ -84,23 +77,31 @@ class QuicStreamer(
      *
      * The server responds with CHECK_2 as a raw QUIC datagram.
      */
-    override fun connect(): Boolean = runBlocking(Dispatchers.IO) {
+    override suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         failure = null
         try {
             withTimeout(CONNECT_TIMEOUT) {
-                val localEndpoint = endpoint ?: createEndpoint().also {
-                    endpoint = it
+                val localEndpoint = createEndpoint()
+                val accepted = synchronized(this@QuicStreamer) {
+                    if (!closed) endpoint = localEndpoint
+                    !closed
+                }
+                if (!accepted) {
+                    withContext(kotlinx.coroutines.NonCancellable) { localEndpoint.shutdown() }
+                    return@withTimeout false
                 }
                 createServerAddress().use { remoteAddress ->
                     val conn = localEndpoint.connect(remoteAddress, ALPN.toByteArray())
-                    connection = conn
+                    synchronized(this@QuicStreamer) {
+                        if (closed) {
+                            conn.close()
+                            return@withTimeout false
+                        }
+                        connection = conn
+                    }
 
                     // QUIC datagrams preserve message boundaries, with no length prefix.
-                    val message = Messages.MessageWrapper.newBuilder()
-                        .setConnect(Messages.ConnectMessage.newBuilder().build())
-                        .build()
-                    conn.sendDatagram(message.toByteArray())
-
+                    conn.sendDatagram(PacketEncoder.connect())
                     val response = withTimeout(HANDSHAKE_TIMEOUT.milliseconds) {
                         conn.readDatagram()
                     }
@@ -144,7 +145,9 @@ class QuicStreamer(
         return true
     }
 
+    @Synchronized
     override fun shutdown() {
+        closed = true
         disconnect()
 
         val oldEndpoint = endpoint
@@ -163,7 +166,7 @@ class QuicStreamer(
 
     override fun start(
         audioStream: Flow<AudioPacket>,
-        tx: Messenger
+        onEvent: (TransportEvent) -> Unit
     ) {
         streamJob?.cancel()
 
@@ -175,23 +178,7 @@ class QuicStreamer(
         streamJob = scope.launch(Dispatchers.IO) {
             try {
                 audioStream.collect { data ->
-                    val message = Messages.MessageWrapper.newBuilder()
-                        .setAudioPacket(
-                            Messages.AudioPacketMessageOrdered.newBuilder()
-                                .setSequenceNumber(sequenceIdx.getAndIncrement())
-                                .setAudioPacket(
-                                    Messages.AudioPacketMessage.newBuilder()
-                                        .setBuffer(ByteString.copyFrom(data.buffer))
-                                        .setSampleRate(data.sampleRate)
-                                        .setAudioFormat(data.audioFormat)
-                                        .setChannelCount(data.channelCount)
-                                )
-                                .build()
-                        )
-                        .build()
-
-                    // QUIC datagrams carry the protobuf directly, with no length prefix.
-                    val bytes = message.toByteArray()
+                    val bytes = PacketEncoder.ordered(data, sequenceIdx.getAndIncrement(), framed = false)
                     val maxSize = conn.maxDatagramSize()
                     if (maxSize != null && bytes.size.toULong() > maxSize) {
                         Log.w(TAG, "Audio packet too large: ${bytes.size} bytes, maximum: $maxSize")
@@ -202,7 +189,7 @@ class QuicStreamer(
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Audio stream failed: ${e.message}", e)
-                connectionObserver(false)
+                onEvent(TransportEvent.Disconnected)
             }
         }
     }

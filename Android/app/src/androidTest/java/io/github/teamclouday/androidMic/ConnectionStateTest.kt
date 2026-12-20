@@ -2,7 +2,7 @@ package io.github.teamclouday.androidMic
 
 import android.app.Activity
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
+import io.github.teamclouday.androidMic.domain.ConnectionFailure
 import io.github.teamclouday.androidMic.domain.service.ResponseData
 import io.github.teamclouday.androidMic.domain.service.SessionPhase
 import io.github.teamclouday.androidMic.domain.streaming.TcpStreamer
@@ -59,7 +59,7 @@ class ConnectionStateTest {
         try {
             val closedPort = ServerSocket(0).use { it.localPort }
             val refused = TcpStreamer(scope, "Test", "127.0.0.1", closedPort)
-            assertFalse(refused.connect())
+            assertFalse(runBlocking { refused.connect() })
             assertEquals(ConnectionFailure.Refused, refused.failure)
             ServerSocket(0).use { server ->
                 val responder = thread {
@@ -69,14 +69,14 @@ class ConnectionStateTest {
                     }
                 }
                 val invalid = TcpStreamer(scope, "Test", "127.0.0.1", server.localPort)
-                assertFalse(invalid.connect())
+                assertFalse(runBlocking { invalid.connect() })
                 assertEquals(ConnectionFailure.Response, invalid.failure)
                 responder.join()
             }
             ServerSocket(0).use { server ->
                 val responder = thread { server.accept().use { Thread.sleep(1800) } }
                 val timeout = TcpStreamer(scope, "Test", "127.0.0.1", server.localPort)
-                assertFalse(timeout.connect())
+                assertFalse(runBlocking { timeout.connect() })
                 assertEquals(ConnectionFailure.Timeout, timeout.failure)
                 responder.join()
             }
