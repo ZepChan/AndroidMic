@@ -152,6 +152,8 @@ dependencies {
     // unit test
     testImplementation(libs.test.junit.ktx)
     testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.androidx.runner)
 
     // integration test
     androidTestImplementation(composeBom)

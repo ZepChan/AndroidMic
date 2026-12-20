@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = darkSystemBarIcons
                 }
 
-                CompactMicScreen(vm, openAppSettings = ::openAppSettings)
+                CompactMicScreen(vm, openAppSettings = ::openAppSettings, onLeaveApp = { moveTaskToBack(true) })
             }
         }
     }
@@ -49,8 +49,7 @@ class MainActivity : ComponentActivity() {
         Log.d(TAG, "onStart")
 
 
-        vm.handlerServiceResponse()
-        (application as AndroidMicApp).bindService {
+        (application as AndroidMicApp).bindService(this) {
             vm.refreshAppVariables()
             vm.askForStatus()
         }
@@ -60,7 +59,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         Log.d(TAG, "onStop")
-        (application as AndroidMicApp).unBindService()
+        vm.clearServiceBinding()
+        (application as AndroidMicApp).unBindService(this)
     }
 
 }

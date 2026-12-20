@@ -42,8 +42,10 @@ class MainViewModel : ViewModel() {
 
     private var service: Messenger? = null
     private var isBound = false
+    private var hasServiceStatus = false
 
     private lateinit var messenger: Messenger
+    private var replyHandler: ReplyHandler? = null
 
 
     val textLog = mutableStateOf("")
@@ -64,6 +66,7 @@ class MainViewModel : ViewModel() {
 
     private inner class ReplyHandler(looper: Looper) : Handler(looper) {
         override fun handleMessage(msg: Message) {
+            if (!isBound || replyHandler !== this) return
 
             val data = ResponseData.fromMessage(msg)
 
@@ -83,6 +86,7 @@ class MainViewModel : ViewModel() {
                         textLog.value = events.value.asReversed().joinToString("\n") { it.message }
                     }
                     data.isConnected?.let {
+                        hasServiceStatus = true
                         isButtonConnectClickable.value = true
                         isStreamStarted.value = it
                         if (!it) micLevelDb.value = null
@@ -103,17 +107,26 @@ class MainViewModel : ViewModel() {
     }
 
     fun handlerServiceResponse() {
-        messenger = Messenger(ReplyHandler(Looper.getMainLooper()))
+        replyHandler = ReplyHandler(Looper.getMainLooper())
+        messenger = Messenger(replyHandler)
+    }
+
+    fun clearServiceBinding() {
+        service = null
+        isBound = false
+        hasServiceStatus = false
+        replyHandler = null
+        isButtonConnectClickable.value = false
+        micLevelDb.value = null
     }
 
     fun refreshAppVariables() {
-        isBound = AndroidMicApp.isBound
+        clearServiceBinding()
         service = AndroidMicApp.service
+        isBound = AndroidMicApp.isBound && service != null
+        if (!isBound) return
 
-        isStreamStarted.value = false
-        isButtonConnectClickable.value = false
-        isMuted.value = false
-        micLevelDb.value = null
+        handlerServiceResponse()
 
         val msg = CommandData(Command.BindCheck).toCommandMsg()
         msg.replyTo = messenger
@@ -121,7 +134,7 @@ class MainViewModel : ViewModel() {
     }
 
     fun onMuteSwitch() {
-        if (!isBound) return
+        if (!isBound || !hasServiceStatus) return
 
         val message = if (isMuted.value) {
             isMuted.value = false
@@ -136,7 +149,7 @@ class MainViewModel : ViewModel() {
     }
 
     fun onConnectButton(): Dialogs? {
-        if (!isBound) return null
+        if (!isBound || !hasServiceStatus) return null
         isMuted.value = false
         val message = if (isStreamStarted.value || phase.value == SessionPhase.Connecting || phase.value == SessionPhase.Reconnecting) {
             Log.d(TAG, "onConnectButton: stop stream")

@@ -1,5 +1,6 @@
 package io.github.teamclouday.androidMic
 
+import android.app.Activity
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
 import io.github.teamclouday.androidMic.domain.service.ResponseData
@@ -88,11 +89,12 @@ class ConnectionStateTest {
     fun cancelledBindingDoesNotNotifyActivityAndCanBeReleasedTwice() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as AndroidMicApp
+        val owner = Activity()
         var callbacks = 0
         instrumentation.runOnMainSync {
-            app.bindService { callbacks++ }
-            app.unBindService()
-            app.unBindService()
+            app.bindService(owner) { callbacks++ }
+            app.unBindService(owner)
+            app.unBindService(owner)
         }
         instrumentation.waitForIdleSync()
         assertEquals(0, callbacks)

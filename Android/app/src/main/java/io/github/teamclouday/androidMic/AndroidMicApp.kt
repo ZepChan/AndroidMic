@@ -1,5 +1,6 @@
 package io.github.teamclouday.androidMic
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
@@ -35,43 +36,74 @@ class AndroidMicApp : Application() {
         }
     }
 
-    private var bindingRegistered = false
-    private var onConnected: (() -> Unit)? = null
-
-    private val mConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            Log.d(TAG, "onServiceConnected")
-            Companion.service = Messenger(service)
-            isBound = true
-            onConnected?.invoke()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            Log.d(TAG, "onServiceDisconnected")
-            service = null
-            isBound = false
-        }
-    }
+    private val bindingOwners = mutableMapOf<Activity, () -> Unit>()
+    private var connection: ServiceConnection? = null
 
     // start and bind to service
-    fun bindService(onConnected: () -> Unit) {
-        this.onConnected = onConnected
-        if (bindingRegistered) {
-            if (isBound) onConnected()
+    fun bindService(owner: Activity, onBindingChanged: () -> Unit) {
+        bindingOwners[owner] = onBindingChanged
+        if (connection != null) {
+            onBindingChanged()
             return
         }
         val intent = Intent(this, ForegroundService::class.java).apply {
             action = BIND_SERVICE_ACTION
         }
         startService(intent)
-        bindingRegistered = bindService(intent, mConnection, BIND_AUTO_CREATE)
+        val newConnection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (connection !== this) return
+                Log.d(TAG, "onServiceConnected")
+                Companion.service = service?.let { Messenger(it) }
+                isBound = Companion.service != null
+                notifyBindingChanged()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (connection !== this) return
+                Log.d(TAG, "onServiceDisconnected")
+                service = null
+                isBound = false
+                notifyBindingChanged()
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                if (connection !== this) return
+                releaseConnection()
+                notifyBindingChanged()
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                onBindingDied(name)
+            }
+        }
+        connection = newConnection
+        if (!bindService(intent, newConnection, BIND_AUTO_CREATE)) {
+            connection = null
+            notifyBindingChanged()
+        }
     }
 
-    fun unBindService() {
-        onConnected = null
-        if (bindingRegistered) unbindService(mConnection)
-        bindingRegistered = false
+    fun unBindService(owner: Activity) {
+        if (bindingOwners.remove(owner) == null) return
+        // An older activity can stop after its replacement has already started.
+        if (bindingOwners.isEmpty()) {
+            releaseConnection()
+        } else {
+            // The service sends live updates to the most recently registered UI.
+            notifyBindingChanged()
+        }
+    }
+
+    private fun notifyBindingChanged() {
+        bindingOwners.values.toList().forEach { it() }
+    }
+
+    private fun releaseConnection() {
+        val previous = connection
+        connection = null
         service = null
         isBound = false
+        if (previous != null) unbindService(previous)
     }
 }

@@ -316,7 +316,7 @@ class ForegroundService : Service() {
                 serviceHandler.post {
                     if (managerStream === stream) {
                         connectionJob = null
-                        finishConnection(msg, replyTo, stream, connected)
+                        finishConnection(msg, uiMessenger ?: replyTo, stream, connected)
                     } else {
                         stream.shutdown()
                     }
@@ -328,7 +328,7 @@ class ForegroundService : Service() {
                 serviceHandler.post {
                     if (managerStream === stream) {
                         connectionJob = null
-                        finishConnection(msg, replyTo, stream, false)
+                        finishConnection(msg, uiMessenger ?: replyTo, stream, false)
                     }
                 }
             }

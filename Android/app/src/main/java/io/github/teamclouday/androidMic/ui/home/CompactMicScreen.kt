@@ -116,7 +116,7 @@ private fun ConnectionFailure.help() = when (this) {
 }
 
 @Composable
-internal fun CompactMicScreen(vm: MainViewModel, openAppSettings: () -> Unit) {
+internal fun CompactMicScreen(vm: MainViewModel, openAppSettings: () -> Unit, onLeaveApp: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(MicPage.Home) }
     var themeSheet by rememberSaveable { mutableStateOf(false) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
@@ -136,7 +136,13 @@ internal fun CompactMicScreen(vm: MainViewModel, openAppSettings: () -> Unit) {
     val busy = phase == SessionPhase.Connecting || phase == SessionPhase.Reconnecting
     val live = vm.isStreamStarted.value
     fun back() { page = if (page in listOf(MicPage.Rate, MicPage.Channels, MicPage.Format, MicPage.Source)) MicPage.Settings else MicPage.Home }
-    BackHandler(page != MicPage.Home || themeSheet) { if (themeSheet) themeSheet = false else back() }
+    BackHandler {
+        when {
+            themeSheet -> themeSheet = false
+            page != MicPage.Home -> back()
+            else -> onLeaveApp()
+        }
+    }
     val requestPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.all { it }) {
             if (vm.onConnectButton() != null) page = MicPage.Setup else page = MicPage.Home
