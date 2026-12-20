@@ -58,7 +58,7 @@ class ForegroundService : Service() {
                 log.clear()
                 send(message.replyTo, ResponseData(events = "[]"))
             }
-            Command.StartStream -> {
+            Command.StartStream, Command.RestartStream -> {
                 if (recipient == null && bound) recipient = message.replyTo
                 session.start(data)
             }

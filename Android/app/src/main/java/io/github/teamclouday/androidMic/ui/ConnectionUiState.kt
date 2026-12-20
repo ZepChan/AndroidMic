@@ -22,6 +22,7 @@ data class ConnectionUiState(
     val canStart get() = serviceReady && !active && !stopping
     val canStop get() = serviceReady && active && !stopping
     val canMute get() = canStop && live
+    val canConfigure get() = canStart || (live && canStop)
 
     // Unbinding the activity does not end the background session.
     internal fun detached() = copy(serviceReady = false, stopping = false, micLevelDb = null)

@@ -48,7 +48,7 @@ internal fun ThemeSheet(theme: Themes, onSelect: (Themes) -> Unit, visible: Bool
                         }
                     }
                     Box(Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                        Text("取消", style = MicType.label, color = p.accent)
+                        Text("取消", style = MicType.button, color = p.accent)
                     }
                 }
             }

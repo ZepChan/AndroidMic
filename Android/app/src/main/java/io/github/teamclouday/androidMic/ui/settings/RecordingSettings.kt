@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.teamclouday.androidMic.*
 import io.github.teamclouday.androidMic.ui.components.SettingRow
@@ -68,13 +67,13 @@ internal fun ColumnScope.RecordingSettings(
                 Column {
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = theme).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Rounded.DarkMode, null, Modifier.size(24.dp))
-                        Column(Modifier.weight(1f)) { Text("主题", style = MicType.setting.copy(fontWeight = FontWeight.Bold)); Text(currentTheme.label(), style = MicType.settingValue, color = p.secondary) }
+                        Column(Modifier.weight(1f)) { Text("主题", style = MicType.setting); Text(currentTheme.label(), style = MicType.settingValue, color = p.secondary) }
                         Text("›", color = p.secondary)
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = p.divider)
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
-                        Column { Text("版本", style = MicType.setting.copy(fontWeight = FontWeight.Bold)); Text("2.2.12", style = MicType.settingValue, color = p.secondary) }
+                        Column { Text("版本", style = MicType.setting); Text("2.2.12", style = MicType.settingValue, color = p.secondary) }
                     }
                 }
             }

@@ -26,7 +26,7 @@ class NavigationAnimationTest {
                 compose.waitForIdle()
                 // Direct return is the control; visiting a parameter must not change pop layering.
                 for (parameter in listOf(null, "采样率", "通道数量", "音频格式", "音频来源")) {
-                    compose.onNodeWithText("设置").performClick()
+                    compose.onNodeWithContentDescription("设置").performClick()
                     compose.waitForIdle()
                     if (parameter != null) {
                         compose.onNodeWithText(parameter).performClick()

@@ -1,6 +1,11 @@
 package io.github.teamclouday.androidMic
 
 import android.content.ComponentName
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextReplacement
+import io.github.teamclouday.androidMic.domain.service.CommandData
+import kotlinx.coroutines.runBlocking
 import android.os.Handler
 import android.os.Looper
 import android.os.Messenger
@@ -34,13 +39,17 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class HomeNavigationTest {
     private val compose = createAndroidComposeRule<MainActivity>()
+    private val actions = mutableListOf<CommandData>()
     private var servicePhase = SessionPhase.Live
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(object : ExternalResource() {
         override fun before() {
             val app = RuntimeEnvironment.getApplication() as AndroidMicApp
+            runBlocking { AndroidMicApp.appModule.appPreferences.saveComputer(Mode.WIFI, "192.168.1.8", "54345", "") }
             val service = Messenger(Handler(Looper.getMainLooper()) { message ->
+                if (message.what in listOf(Command.StartStream.ordinal, Command.StopStream.ordinal, Command.RestartStream.ordinal))
+                    actions.add(CommandData.fromMessage(message))
                 when (message.what) {
                     Command.StopStream.ordinal -> servicePhase = SessionPhase.Idle
                     Command.GetStatus.ordinal -> message.replyTo.send(
@@ -54,6 +63,29 @@ class HomeNavigationTest {
             )
         }
     }).around(compose)
+
+    @Test
+    fun editingLiveTargetOnlySwitchesAfterConfirmation() {
+        val app = RuntimeEnvironment.getApplication() as AndroidMicApp
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        compose.onNodeWithText("连接目标").performScrollTo().performClick()
+        compose.onNodeWithText("重新连接").assertIsDisplayed()
+        compose.onNodeWithContentDescription("端口").performTextReplacement("55555")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("192.168.1.8:54345").assertIsDisplayed()
+        assertTrue(actions.isEmpty())
+        compose.onNodeWithText("连接目标").performScrollTo().performClick()
+        compose.onNodeWithText("54345").assertExists()
+        compose.onNodeWithContentDescription("端口").performTextReplacement("54346")
+        compose.onNodeWithText("重新连接").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.waitUntil(3000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            actions.isNotEmpty()
+        }
+        assertEquals(Command.RestartStream, actions.single().command)
+        assertEquals(54346, actions.single().port)
+    }
 
     @Test
     fun homeBackBackgroundsEvenANonRootActivityAndKeepsLiveSessionOnReturn() {
@@ -78,7 +110,7 @@ class HomeNavigationTest {
 
     @Test
     fun systemBackClosesThemeThenReturnsThroughSettingsBeforeBackgroundingHome() {
-        compose.onNodeWithText("设置").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithText("主题").performScrollTo().performClick()
         compose.onNodeWithText("取消").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

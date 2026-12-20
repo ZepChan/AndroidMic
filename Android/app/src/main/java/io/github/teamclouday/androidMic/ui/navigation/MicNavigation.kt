@@ -6,7 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.ui.res.painterResource
+import io.github.teamclouday.androidMic.R
+import io.github.teamclouday.androidMic.ui.components.ToolbarIconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -23,12 +25,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.teamclouday.androidMic.ui.theme.*
 
 internal enum class MicPage(val title: String) {
-    Home("AndroidMic"), Setup("添加电脑"), Settings("设置"), Log("连接日志"),
+    Home("AndroidMic"), Setup("连接设置"), Settings("设置"), Log("连接日志"),
     Rate("采样率"), Channels("通道数量"), Format("音频格式"), Source("音频来源");
 
     val depth get() = when (this) {
@@ -90,10 +91,9 @@ private fun MicToolbar(page: MicPage, busy: Boolean, hasLogs: Boolean, back: () 
     settings: () -> Unit, clear: () -> Unit) {
     val p = LocalMicPalette.current
     Row(Modifier.fillMaxWidth().height(if (page == MicPage.Home) MicSpacing.homeToolbar else MicSpacing.toolbar)
-        .padding(start = if (page == MicPage.Home) 16.dp else 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = if (page == MicPage.Home) 16.dp else 4.dp, end = if (page == MicPage.Home) 10.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (page != MicPage.Home) {
-            Box(Modifier.size(56.dp).clickable(role = Role.Button, onClickLabel = "返回", onClick = back)
-                .semantics { contentDescription = "返回" }, contentAlignment = Alignment.Center) {
+            ToolbarIconButton("返回", p.text, back) {
                 Canvas(Modifier.size(16.dp)) {
                     val scale = size.width / 16f
                     val path = Path().apply { moveTo(10 * scale, 3 * scale); lineTo(5 * scale, 8 * scale); lineTo(10 * scale, 13 * scale) }
@@ -104,14 +104,13 @@ private fun MicToolbar(page: MicPage, busy: Boolean, hasLogs: Boolean, back: () 
         Text(page.title, Modifier.weight(1f), style = if (page == MicPage.Home) MicType.homeTitle else MicType.pageTitle,
             color = if (page == MicPage.Home) p.homeText else p.text)
         if (page == MicPage.Home) {
-            Box(Modifier.size(56.dp).clickable(enabled = !busy, role = Role.Button, onClick = settings), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.size(50.dp, 44.dp).background(p.homeSurface, MicShapes.field), contentAlignment = Alignment.Center) {
-                    Text("设置", style = MicType.label, color = if (busy) p.homeSecondary else p.homeText)
-                }
+            val tint = if (busy) p.homeSecondary else p.homeText
+            ToolbarIconButton("设置", tint, settings, enabled = !busy) {
+                Icon(painterResource(R.drawable.ic_settings_gear), null, Modifier.size(22.dp), tint)
             }
         } else if (page == MicPage.Log) {
             Box(Modifier.size(56.dp).clickable(enabled = hasLogs, role = Role.Button, onClick = clear), contentAlignment = Alignment.Center) {
-                Text("清空", style = MicType.setting.copy(fontWeight = FontWeight.SemiBold), color = if (hasLogs) p.accent else p.secondary.copy(alpha = .5f))
+                Text("清空", style = MicType.setting, color = if (hasLogs) p.accent else p.secondary.copy(alpha = .5f))
             }
         }
     }

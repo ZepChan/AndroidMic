@@ -1,16 +1,5 @@
 package io.github.teamclouday.androidMic.utils
 
-
-// helper function to ignore some exceptions
-inline fun ignore(body: () -> Unit) {
-    try {
-        body()
-    } catch (e: Exception) {
-        e.printStackTrace()
-    }
-}
-
-
 internal fun validIp(value: String) = value.split('.').let { parts ->
     parts.size == 4 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) && it.toIntOrNull() in 0..255 }
 }
@@ -25,17 +14,6 @@ fun Int.toBigEndianU32(): ByteArray {
     }
 
     return bytes
-}
-
-fun ByteArray.chunked(size: Int): List<ByteArray> {
-    if (size <= 0) throw IllegalArgumentException("Size must be greater than 0")
-    return (0 until size step size).map { start ->
-        copyOfRange(
-            start, (start + size).coerceAtMost(
-                size
-            )
-        )
-    }
 }
 
 sealed class Either<out A, out B> {

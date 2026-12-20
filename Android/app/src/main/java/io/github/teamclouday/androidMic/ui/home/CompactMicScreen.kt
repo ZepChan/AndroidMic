@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.teamclouday.androidMic.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.teamclouday.androidMic.ui.MainViewModel
+import io.github.teamclouday.androidMic.ui.ConnectionDraft
 import io.github.teamclouday.androidMic.ui.connection.ConnectionScreen
 import io.github.teamclouday.androidMic.utils.validIp
 import io.github.teamclouday.androidMic.utils.validPort
@@ -28,6 +29,8 @@ internal fun CompactMicScreen(vm: MainViewModel, settings: AppSettings, openAppS
     var themeSheet by rememberSaveable { mutableStateOf(false) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     var issues by rememberSaveable { mutableStateOf(false) }
+    var requesting by rememberSaveable { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<ConnectionDraft?>(null) }
     val scope = rememberCoroutineScope()
     val mode = settings.mode
     val ip = settings.ip
@@ -42,7 +45,7 @@ internal fun CompactMicScreen(vm: MainViewModel, settings: AppSettings, openAppS
     // Only the meter needs to recompose for each audio sample.
     val state by remember(connection) { derivedStateOf { connection.value.copy(micLevelDb = null) } }
     val level = remember(connection) { derivedStateOf { connection.value.micLevelDb } }
-    fun back() { page = if (page in listOf(MicPage.Rate, MicPage.Channels, MicPage.Format, MicPage.Source)) MicPage.Settings else MicPage.Home }
+    fun back() { requesting = false; pending = null; page = if (page in listOf(MicPage.Rate, MicPage.Channels, MicPage.Format, MicPage.Source)) MicPage.Settings else MicPage.Home }
     BackHandler {
         when {
             themeSheet -> themeSheet = false
@@ -51,15 +54,23 @@ internal fun CompactMicScreen(vm: MainViewModel, settings: AppSettings, openAppS
         }
     }
     val requestPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (!requesting) return@rememberLauncherForActivityResult
+        requesting = false
+        val draft = pending
         if (result.values.all { it }) {
             scope.launch {
-                page = if (vm.connectAfterPermission()) MicPage.Home else MicPage.Setup
+                page = if (vm.connectAfterPermission(draft)) MicPage.Home else MicPage.Setup
+                pending = null
             }
-        } else permissionDenied = true
+        } else {
+            pending = null
+            permissionDenied = true
+        }
     }
     fun requestAccess(target: Mode) {
         val permissions = getRecordAudioPermission()
         if (target in listOf(Mode.WIFI, Mode.UDP, Mode.QUIC)) permissions.addAll(getWifiPermission())
+        requesting = true
         requestPermissions.launch(permissions.distinct().toTypedArray())
     }
 
@@ -71,12 +82,10 @@ internal fun CompactMicScreen(vm: MainViewModel, settings: AppSettings, openAppS
                 connect = { if (state.active) vm.stopStream() else requestAccess(mode) },
             )
             MicPage.Setup -> ConnectionScreen(
-                mode, ip, port, settings.endpointId, state.canStart,
+                mode, ip, port, settings.endpointId, pending == null && state.canConfigure, state.live,
             ) { draftMode, draftIp, draftPort, endpoint ->
-                scope.launch {
-                    vm.saveComputer(draftMode, draftIp, draftPort, endpoint)
-                    requestAccess(draftMode)
-                }
+                pending = ConnectionDraft(draftMode, draftIp, draftPort, endpoint, state.live)
+                requestAccess(draftMode)
             }
             MicPage.Settings -> RecordingSettings(
                 settings.recording, settings.theme, vm.recordingUndo.value != null,

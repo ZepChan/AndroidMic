@@ -33,13 +33,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+internal data class ConnectionDraft(
+    val mode: Mode, val ip: String, val port: String, val endpoint: String, val reconnect: Boolean,
+) : java.io.Serializable
+
 class MainViewModel : ViewModel() {
 
     private val prefs: AppPreferences = AndroidMicApp.appModule.appPreferences
     val settings = prefs.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    suspend fun saveComputer(mode: Mode, ip: String, port: String, endpointId: String) =
-        prefs.saveComputer(mode, ip, port, endpointId)
 
     private val uiHelper: UiHelper = AndroidMicApp.appModule.uiHelper
 
@@ -86,15 +87,18 @@ class MainViewModel : ViewModel() {
         send(CommandData(command))
     }
 
-    // DataStore may have committed the new target before Compose receives it.
-    suspend fun connectAfterPermission(): Boolean {
+    internal suspend fun connectAfterPermission(draft: ConnectionDraft? = null): Boolean {
         val binding = replyHandler ?: return false
-        if (!connection.value.canStart) return connection.value.active
         val latest = prefs.settings.first()
         if (replyHandler !== binding) return false
-        if (!connection.value.canStart) return connection.value.active
-
-        val result = CommandData.fromSettings(latest, Command.StartStream)
+        val state = connection.value
+        val replace = draft?.reconnect == true && state.canStop
+        if (!state.canStart && !replace) return state.active
+        val target = if (draft == null) latest else latest.copy(
+            mode = draft.mode, ip = draft.ip, port = draft.port, endpointId = draft.endpoint
+        )
+        val action = if (replace) Command.RestartStream else Command.StartStream
+        val result = CommandData.fromSettings(target, action)
         val command = when (result) {
             is Either.Left -> result.value
             is Either.Right -> {
@@ -107,8 +111,12 @@ class MainViewModel : ViewModel() {
                 return false
             }
         }
-        _connection.value = connection.value.copy(phase = SessionPhase.Connecting, failure = null)
-        return send(command)
+        if (!send(command)) return false
+        _connection.value = state.copy(phase = SessionPhase.Connecting, failure = null, micLevelDb = null)
+        if (draft != null) viewModelScope.launch {
+            prefs.saveComputer(draft.mode, draft.ip, draft.port, draft.endpoint)
+        }
+        return true
     }
 
     fun stopStream() {

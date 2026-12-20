@@ -25,7 +25,7 @@ internal fun MicButton(label: String, modifier: Modifier = Modifier, primary: Bo
         shape = if (home) MicShapes.homeButton else MicShapes.button,
         color = if (!enabled) p.disabled else if (primary) (if (home) p.homeAction else p.action) else p.homeSurface) {
         Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = if (home) MicType.homeButton else MicType.button, color = if (!enabled) p.secondary else if (primary) (if (home) p.homeOnAction else p.onAction) else p.homeText)
+            Text(label, style = MicType.button, color = if (!enabled) p.secondary else if (primary) (if (home) p.homeOnAction else p.onAction) else p.homeText)
         }
     }
 }

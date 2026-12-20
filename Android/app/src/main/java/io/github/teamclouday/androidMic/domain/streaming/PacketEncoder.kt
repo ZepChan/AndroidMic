@@ -21,8 +21,6 @@ internal object PacketEncoder {
         .setChannelCount(packet.channelCount)
         .build()
 
-    fun payload(packet: AudioPacket) = audio(packet).toByteArray()
-
     fun plain(packet: AudioPacket) = audio(packet).framed()
 
     fun ordered(packet: AudioPacket, sequence: Int, framed: Boolean = true): ByteArray {

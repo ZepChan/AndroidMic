@@ -10,10 +10,7 @@
     <string name="error">错误\n</string>
     <string name="failed_to_connect">连接失败</string>
     <string name="stream_already_started">流式传输已经启动了</string>
-    <string name="microphone_already_started">麦克风已经启动了</string>
-    <string name="microphone_not_recording">麦克风没有在录制</string>
 
-    <string name="connected_device">已连接设备:\n</string>
     <string name="mic_start_recording">麦克风已启动录制</string>
     <string name="unprocessed_not_supported">此设备不支持未处理音频源，已改用语音识别</string>
 
@@ -25,10 +22,7 @@
     -->
     <string name="notification_info">音频流式传输已激活</string>
 
-    <string name="start_streaming">开始推流</string>
-    <string name="start_recording">开始录制</string>
     <string name="stop_streaming">停止推流</string>
-    <string name="stop_recording">停止录制</string>
 
     <string name="mic_dashboard_level">麦克风电平</string>
     <string name="mute">静音</string>

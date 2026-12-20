@@ -33,11 +33,13 @@ internal class MicSessionController(
         private set
 
     fun start(config: CommandData) {
+        val keepMuted = config.command == Command.RestartStream && state.muted
+        if (config.command == Command.RestartStream) release()
         if (stream != null) {
             emit(state.response(context.getString(R.string.stream_already_started)))
             return
         }
-        state = SessionState(SessionPhase.Connecting)
+        state = SessionState(SessionPhase.Connecting, muted = keepMuted)
         emit(state.response("正在连接电脑接收端。"))
         val target = try {
             MicStreamManager(context, scope, requireNotNull(config.mode), config.ip, config.port, config.endpointId)
@@ -71,7 +73,7 @@ internal class MicSessionController(
 
     private fun beginRecording(config: CommandData, target: MicStreamManager) {
         try {
-            foreground(false)
+            foreground(state.muted)
             val mic = MicAudioManager(
                 ctx = context,
                 sampleRate = requireNotNull(config.sampleRate).value,
@@ -81,13 +83,14 @@ internal class MicSessionController(
                 forceUnprocessed = config.forceUnprocessed,
             )
             audio = mic
+            if (state.muted) mic.mute()
             mic.start()
             if (config.mode in listOf(Mode.WIFI, Mode.UDP, Mode.QUIC)) locks.acquire()
             observeTransport(target, mic)
             var message = context.getString(R.string.mic_start_recording)
             if (mic.isUnprocessedFallback) message += "\n" + context.getString(R.string.unprocessed_not_supported)
             emit(ResponseData(msg = message))
-            state = SessionState(SessionPhase.Live)
+            state = state.copy(phase = SessionPhase.Live)
             emit(state.response("已连接电脑，开始收音。"))
         } catch (e: Exception) {
             Log.e(TAG, "Cannot start recording", e)

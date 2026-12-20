@@ -23,35 +23,31 @@ private fun style(size: Float, weight: Int, lineHeight: Float) = TextStyle(
 )
 
 object MicType {
-    // Exported Framer pixels are already calibrated for OPPO's 90% font setting.
-    // These are the restored sp values, not a runtime font-scale override.
-    val label = style(14.4444f, 600, 20.9444f)
-    val boardTitle = style(35.5556f, 700, 48f)
-    val boardNote = style(15.5556f, 500, 21f)
-    val section = style(15.5556f, 600, 22.5556f)
-    val caption = style(13.3333f, 500, 19.3333f)
-    val compactLabel = style(14.4444f, 600, 19.5f)
-    val body = style(14.4444f, 500, 20.9444f)
-    val compactCaption = style(13.3333f, 600, 18.6667f)
-    val smallLabel = style(13.3333f, 600, 19.3333f)
+    // MicDemo uses a 360px artboard calibrated at 90% text scale.
+    // Convert design pixels once; Android still applies the user's font scale.
+    private fun design(px: Float, weight: Int, line: Float = px * 1.4f) =
+        style(px / .9f, weight, line / .9f)
 
-    // Component-local styles take precedence over the shared presets.
-    val homeTitle = style(24f, 700, 33.3333f)
-    val pageTitle = style(20f, 700, 28f)
-    val statusTitle = style(27.7778f, 700, 38.8889f)
-    val firstTitle = style(30f, 700, 43.5f)
-    val firstBody = style(15.5556f, 500, 22.5556f)
-    val cardTitle = style(17.7778f, 700, 24f)
-    val addressTitle = style(18.8889f, 700, 27.3889f)
-    val target = style(16f, 700, 22.4f)
-    val option = style(16f, 400, 24.4444f)
-    val setting = style(16f, 500, 22.2222f)
-    val settingValue = style(14f, 500, 20f)
-    val settingSection = style(14f, 600, 20f)
-    val sheetTitle = style(18f, 700, 25.2f)
-    val button = style(17.7778f, 600, 25.7778f)
-    val homeButton = style(16.6667f, 600, 23.3333f)
-    val logTitle = style(15.5556f, 700, 26.6667f)
+    val homeTitle = design(21.6f, 700, 30f)
+    val pageTitle = design(18f, 700, 25f)
+    val statusTitle = design(18f, 700)
+    val firstTitle = design(27f, 700)
+    val body = design(12.6f, 400)
+    val label = design(12.6f, 500)
+    val compactCaption = design(12.6f, 500)
+    val caption = design(10.8f, 400)
+    val smallLabel = design(12.6f, 500)
+    val cardTitle = design(14.4f, 600)
+    val addressTitle = cardTitle
+    val target = cardTitle
+    val boardNote = design(14.4f, 400)
+    val option = design(14.4f, 500, 22f)
+    val setting = design(14.4f, 500, 20f)
+    val settingValue = design(12.6f, 400, 18f)
+    val settingSection = design(12.6f, 600, 18f)
+    val sheetTitle = design(16.2f, 600)
+    val button = design(14.4f, 600)
+    val logTitle = design(14.4f, 600, 24f)
 }
 
 val Typography = Typography(

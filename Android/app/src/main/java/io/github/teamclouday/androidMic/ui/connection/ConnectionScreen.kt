@@ -20,7 +20,7 @@ import io.github.teamclouday.androidMic.ui.theme.*
 @Composable
 internal fun ColumnScope.ConnectionScreen(
     initialMode: Mode, initialIp: String, initialPort: String, initialEndpoint: String,
-    canConnect: Boolean, onConnect: (Mode, String, String, String) -> Unit) {
+    canConnect: Boolean, reconnect: Boolean, onConnect: (Mode, String, String, String) -> Unit) {
     val p = LocalMicPalette.current
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var ip by rememberSaveable { mutableStateOf(initialIp.takeIf(::validIp) ?: "") }
@@ -46,7 +46,7 @@ internal fun ColumnScope.ConnectionScreen(
                 Text("让手机和电脑连上同一个 Wi-Fi，在电脑上打开 AndroidMic 接收端。", style = MicType.body, color = p.secondary)
                 AddressField("IP 地址", ip, "例如 192.168.1.7", ip.isNotEmpty() && !validIp(ip), "请输入有效的 IPv4 地址。", KeyboardType.Decimal) { ip = it }
                 AddressField("端口", wifiPort, "54345", wifiPort.isNotEmpty() && !validPort(wifiPort), "端口范围为 1–65535。", KeyboardType.Number) { wifiPort = it }
-                Text("如果电脑端用了其他端口，在这里修改。", style = MicType.caption, color = p.secondary)
+                Text("如果电脑端用了其他端口，在这里修改。", style = MicType.body, color = p.secondary)
                 if (mode == Mode.QUIC) AddressField("Endpoint ID", endpoint, "粘贴电脑接收端显示的 Endpoint ID", false, "", KeyboardType.Text) { endpoint = it }
             }
         } else {
@@ -63,5 +63,5 @@ internal fun ColumnScope.ConnectionScreen(
         Spacer(Modifier.height(8.dp))
     }
     Spacer(Modifier.height(16.dp))
-    MicButton("连接", Modifier.fillMaxWidth(), enabled = ready && canConnect) { onConnect(mode, ip, port, endpoint.trim()) }
+    MicButton(if (reconnect) "重新连接" else "连接", Modifier.fillMaxWidth(), enabled = ready && canConnect) { onConnect(mode, ip, port, endpoint.trim()) }
 }

@@ -37,10 +37,10 @@ internal fun ColumnScope.MicHomeScreen(
     } else {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MicSpacing.lg)) {
             StatusCard(state.phase, state.isMuted, state.failure, level)
-            Surface(onClick = { onSetup() }, enabled = !state.active,
+            Surface(onClick = { onSetup() }, enabled = !state.busy && !state.stopping,
                 color = p.homeSurface, shape = MicShapes.target) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 71.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("连接目标", style = MicType.compactCaption, color = p.homeSecondary)
+                    Text("连接目标", style = MicType.body, color = p.homeSecondary)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(targetAddress(mode, ip, port),
                             Modifier.weight(1f), style = MicType.target, color = p.homeText)
@@ -77,7 +77,7 @@ private fun FirstConnection() {
                 Icon(Icons.Rounded.Computer, null, Modifier.size(28.dp), tint = p.accent)
             }
             Text("连接你的电脑", Modifier.padding(top = 14.dp, bottom = 6.dp), style = MicType.firstTitle, color = p.text)
-            Text("连接后，这部手机就能用作电脑的麦克风。", style = MicType.firstBody, color = p.secondary)
+            Text("连接后，这部手机就能用作电脑的麦克风。", style = MicType.body, color = p.secondary)
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = p.divider)
             listOf("在电脑上打开 AndroidMic 接收端" to "支持 Windows、macOS 和 Linux。",
@@ -87,8 +87,8 @@ private fun FirstConnection() {
                         Text("${index + 1}", style = MicType.label, color = p.accent)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, style = MicType.label, color = p.text)
-                        Text(help, style = MicType.caption, color = p.secondary)
+                        Text(title, style = MicType.cardTitle, color = p.text)
+                        Text(help, style = MicType.body, color = p.secondary)
                     }
                 }
             }
