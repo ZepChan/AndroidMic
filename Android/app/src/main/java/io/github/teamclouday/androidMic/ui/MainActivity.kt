@@ -1,6 +1,5 @@
 package io.github.teamclouday.androidMic.ui
 
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -12,12 +11,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import io.github.teamclouday.androidMic.AndroidMicApp
-import io.github.teamclouday.androidMic.Themes
-import io.github.teamclouday.androidMic.domain.service.WAIT_PERIOD
 import io.github.teamclouday.androidMic.ui.home.CompactMicScreen
 import io.github.teamclouday.androidMic.ui.home.openAppSettings
 import io.github.teamclouday.androidMic.ui.theme.AndroidMicTheme
-import io.github.teamclouday.androidMic.utils.ignore
 
 private const val TAG = "MainActivity"
 
@@ -36,7 +32,7 @@ class MainActivity : ComponentActivity() {
                 theme = theme,
                 dynamicColor = vm.prefs.dynamicColor.getAsState().value
             ) {
-                val darkSystemBarIcons = theme == Themes.Light && MaterialTheme.colorScheme.background.luminance() > 0.5f
+                val darkSystemBarIcons = MaterialTheme.colorScheme.background.luminance() > 0.5f
                 SideEffect {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.isAppearanceLightStatusBars = darkSystemBarIcons
@@ -48,36 +44,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.extras?.getBoolean("ForegroundServiceBound") == true) {
-            Log.d(TAG, "onNewIntent -> ForegroundServiceBound")
-            // get variable from application
-            vm.refreshAppVariables()
-            // get status
-            vm.askForStatus()
-        }
-    }
-
     override fun onStart() {
         super.onStart()
         Log.d(TAG, "onStart")
 
 
         vm.handlerServiceResponse()
-        // get variable from application
-        vm.refreshAppVariables()
-
-        (application as AndroidMicApp).bindService()
+        (application as AndroidMicApp).bindService {
+            vm.refreshAppVariables()
+            vm.askForStatus()
+        }
     }
 
 
     override fun onStop() {
         super.onStop()
         Log.d(TAG, "onStop")
-        vm.messengerLooper.quitSafely()
-        ignore { vm.handlerThread.join(WAIT_PERIOD) }
-
         (application as AndroidMicApp).unBindService()
     }
 

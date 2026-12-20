@@ -90,4 +90,9 @@
     <string name="mic_dashboard_empty">No connection events yet</string>
     <string name="mic_dashboard_saved">Done</string>
     <string name="mic_dashboard_host">Mac IP address</string>
+    <string name="mic_transport_title">Audio transport</string>
+    <string name="mic_transport_usb_serial">USB serial</string>
+    <string name="mic_transport_network_hint">Audio goes over Wi-Fi even when a USB cable is plugged in.</string>
+    <string name="mic_transport_serial_hint">Audio goes through the USB serial connection.</string>
+    <string name="mic_transport_adb_hint">Audio goes through the USB debugging connection.</string>
 </resources>

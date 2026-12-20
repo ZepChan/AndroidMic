@@ -3,12 +3,14 @@ package io.github.teamclouday.androidMic.domain.streaming
 import Message.Messages
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Messenger
 import android.util.Log
 import com.google.protobuf.ByteString
 import io.github.teamclouday.androidMic.domain.service.AudioPacket
 import io.github.teamclouday.androidMic.domain.service.Command
 import io.github.teamclouday.androidMic.domain.service.CommandData
+import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
 import io.github.teamclouday.androidMic.utils.toBigEndianU32
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +25,8 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 class TcpStreamer(
     private val scope: CoroutineScope,
@@ -34,7 +38,16 @@ class TcpStreamer(
 
     private val connectionLock = Any()
     @Volatile private var socket: Socket? = null
+    private var connectingSocket: Socket? = null
+    private var closed = false
     private var streamJob: Job? = null
+    override var failure: ConnectionFailure? = null
+        private set
+    private var connectionObserver: (Boolean) -> Unit = {}
+
+    override fun observeConnection(observer: (Boolean) -> Unit) {
+        connectionObserver = observer
+    }
 
     companion object {
         private const val CONNECT_TIMEOUT_MS = 1500
@@ -51,11 +64,11 @@ class TcpStreamer(
             // check WIFI
             // reference: https://stackoverflow.com/questions/70107145/connectivity-manager-allnetworks-deprecated
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val net = cm.activeNetwork
-            require(net != null) {
-                "Wifi not available"
+            @Suppress("DEPRECATION")
+            val wifiAvailable = cm.allNetworks.any {
+                cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             }
-            require(cm.getNetworkCapabilities(net) != null) {
+            require(wifiAvailable) {
                 "Wifi not available"
             }
 
@@ -80,8 +93,16 @@ class TcpStreamer(
     }
 
     override fun connect(): Boolean {
-        socket = openConnection()
-        return socket != null
+        val connection = openConnection()
+        return synchronized(connectionLock) {
+            if (closed) {
+                connection?.let(::closeSocket)
+                false
+            } else {
+                socket = connection
+                connection != null
+            }
+        }
     }
 
     override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
@@ -107,10 +128,11 @@ class TcpStreamer(
                     synchronized(connectionLock) {
                         if (socket === connection) socket = null
                     }
+                    connectionObserver(false)
                     // Keep draining the microphone while disconnected, so audio captured
                     // during the outage is never played after reconnection.
                     launch {
-                        if (!retryOnDisconnect || !reconnect()) {
+                        if (retryOnDisconnect && !reconnect()) {
                             currentCoroutineContext().ensureActive()
                             tx.send(CommandData(Command.StopStream).toCommandMsg())
                         }
@@ -135,6 +157,7 @@ class TcpStreamer(
             }
             if (accepted) {
                 Log.i(tag, "Wi-Fi audio stream reconnected")
+                connectionObserver(true)
                 return true
             }
             closeSocket(connection)
@@ -143,15 +166,16 @@ class TcpStreamer(
     }
 
     override fun disconnect(): Boolean {
-        val connection = synchronized(connectionLock) {
+        val connections = synchronized(connectionLock) {
             streamJob?.cancel()
             streamJob = null
-            val previous = socket
+            val previous = listOfNotNull(socket, connectingSocket)
             socket = null
+            connectingSocket = null
             previous
         }
-        connection?.let(::closeSocket)
-        return connection != null
+        connections.forEach(::closeSocket)
+        return connections.isNotEmpty()
     }
 
     private fun closeSocket(connection: Socket) {
@@ -164,6 +188,7 @@ class TcpStreamer(
 
     // shutdown streamer
     override fun shutdown() {
+        synchronized(connectionLock) { closed = true }
         disconnect()
     }
 
@@ -180,7 +205,15 @@ class TcpStreamer(
 
 
     private fun openConnection(): Socket? {
+        failure = null
         val connection = Socket()
+        synchronized(connectionLock) {
+            if (closed) {
+                closeSocket(connection)
+                return null
+            }
+            connectingSocket = connection
+        }
         return try {
             connection.tcpNoDelay = true
             connection.connect(InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS)
@@ -193,15 +226,25 @@ class TcpStreamer(
             val received = ByteArray(expected.size)
             DataInputStream(connection.getInputStream()).readFully(received)
             if (!received.contentEquals(expected)) {
+                failure = ConnectionFailure.Response
                 closeSocket(connection)
                 null
             } else {
                 connection
             }
         } catch (e: IOException) {
+            failure = when (e) {
+                is SocketTimeoutException -> ConnectionFailure.Timeout
+                is ConnectException -> ConnectionFailure.Refused
+                else -> ConnectionFailure.Response
+            }
             Log.d(tag, "Connection failed: ${e.message}")
             closeSocket(connection)
             null
+        } finally {
+            synchronized(connectionLock) {
+                if (connectingSocket === connection) connectingSocket = null
+            }
         }
     }
 }

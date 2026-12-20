@@ -20,6 +20,9 @@ private const val ID_MSG: String = "ID_MSG"
 private const val ID_CONNECTION_STATE: String = "ID_CONNECTION_STATE"
 private const val ID_MIC_LEVEL_DB = "ID_MIC_LEVEL_DB"
 private const val ID_MUTE_STATE: String = "ID_MUTE_STATE"
+private const val ID_PHASE = "ID_PHASE"
+private const val ID_FAILURE = "ID_FAILURE"
+private const val ID_EVENTS = "ID_EVENTS"
 
 /**
  * UI -> Service
@@ -50,6 +53,7 @@ enum class Command {
 
     Mute,
     Unmute,
+    ClearLogs,
 }
 
 
@@ -178,6 +182,9 @@ enum class ResponseKind {
     Standard,
 }
 
+enum class SessionPhase { Idle, Connecting, Live, Reconnecting, Failed }
+enum class ConnectionFailure { Refused, Timeout, Offline, Address, Response, Accessory }
+
 private enum class ConnectionState {
     Connected,
     Disconnected;
@@ -194,6 +201,9 @@ data class ResponseData(
     val isMuted: Boolean? = null,
     val kind: ResponseKind = ResponseKind.Standard,
     val micLevelDb: Float? = null,
+    val phase: SessionPhase? = null,
+    val failure: ConnectionFailure? = null,
+    val events: String? = null,
 ) {
 
 
@@ -201,6 +211,9 @@ data class ResponseData(
         fun fromMessage(msg: Message): ResponseData {
             return ResponseData(
                 kind = ResponseKind.entries[msg.what],
+                phase = msg.data.getOrdinal(ID_PHASE)?.let { SessionPhase.entries[it] },
+                failure = msg.data.getOrdinal(ID_FAILURE)?.let { ConnectionFailure.entries[it] },
+                events = msg.data.getString(ID_EVENTS),
                 isConnected = msg.data.getOrdinal(ID_CONNECTION_STATE)
                     ?.let { ConnectionState.entries[it] == ConnectionState.Connected },
                 isMuted = msg.data.getOrdinal(ID_MUTE_STATE)
@@ -215,6 +228,10 @@ data class ResponseData(
     fun toResponseMsg(): Message {
 
         val r = Bundle()
+
+        phase?.let { r.putInt(ID_PHASE, it.ordinal) }
+        failure?.let { r.putInt(ID_FAILURE, it.ordinal) }
+        events?.let { r.putString(ID_EVENTS, it) }
 
         this.msg?.let { r.putString(ID_MSG, it) }
         micLevelDb?.let { r.putFloat(ID_MIC_LEVEL_DB, it) }

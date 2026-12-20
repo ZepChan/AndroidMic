@@ -8,40 +8,49 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
-import android.os.Build
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
 import com.google.protobuf.ByteString
 import io.github.teamclouday.androidMic.domain.service.AudioPacket
 import io.github.teamclouday.androidMic.utils.toBigEndianU32
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
-import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
 
 private const val TAG: String = "USB streamer"
 
-class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
+class UsbStreamer(private val ctx: Context, private val scope: CoroutineScope) : Streamer {
 
     companion object {
         private const val USB_PERMISSION = "io.github.teamclouday.AndroidMic.USB_PERMISSION"
     }
 
     private var streamJob: Job? = null
+    @Volatile private var connected = false
+    private var closed = false
+    private var receiverRegistered = false
+    private var connectionObserver: (Boolean) -> Unit = {}
+
+    override fun observeConnection(observer: (Boolean) -> Unit) {
+        connectionObserver = observer
+    }
 
     private var accessory: UsbAccessory? = null
     private var accessoryPfd: ParcelFileDescriptor? = null
-    private var accessoryFd: FileDescriptor? = null
     private var outputStream: FileOutputStream? = null
     private var inputStream: FileInputStream? = null
     private var sequenceIdx = 0
@@ -60,6 +69,8 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
                 )
 
                 if (acc == accessory) {
+                    connected = false
+                    connectionObserver(false)
                     shutdown()
                 }
             } else if (action == USB_PERMISSION) {
@@ -77,29 +88,17 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
 
     // init everything
     init {
-        // set up filter
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val filter = IntentFilter(
-                UsbManager.ACTION_USB_ACCESSORY_DETACHED
-            )
-            filter.addAction(USB_PERMISSION)
-            ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            val filter = IntentFilter(
-                UsbManager.ACTION_USB_ACCESSORY_DETACHED
-            )
-            ctx.registerReceiver(receiver, filter)
-        }
-
-        // select usb device
+        // Validate before registering: a missing accessory must not leak a receiver.
         val usbManager = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val accessoryList = usbManager.accessoryList
-
-        require(!accessoryList.isNullOrEmpty()) {
-            "No USB device detected"
-        }
-
+        require(!accessoryList.isNullOrEmpty()) { "No USB device detected" }
         accessory = accessoryList[0]
+
+        val filter = IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED).apply {
+            addAction(USB_PERMISSION)
+        }
+        ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
 
         Log.d(
             TAG,
@@ -121,7 +120,9 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
         }
     }
 
+    @Synchronized
     private fun openAccessory(usbManager: UsbManager) {
+        if (closed || accessoryPfd != null) return
         val pfd = usbManager.openAccessory(accessory)
         val fd = pfd?.fileDescriptor
 
@@ -131,7 +132,6 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
         }
 
         accessoryPfd = pfd
-        accessoryFd = fd
         outputStream = FileOutputStream(fd)
         inputStream = FileInputStream(fd)
         Log.d(TAG, "USB accessory opened successfully")
@@ -200,6 +200,7 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
             }
 
             Log.d(TAG, "connect: handshake ${if (success) "successful" else "failed"}")
+            connected = success
             success
         } catch (e: Exception) {
             Log.e(TAG, "connect: ${e.message}", e)
@@ -208,39 +209,37 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
     }
 
     override fun disconnect(): Boolean {
+        connected = false
         streamJob?.cancel()
         streamJob = null
         Log.d(TAG, "disconnect: complete")
         return true
     }
 
+    @Synchronized
     override fun shutdown() {
-        try {
-            inputStream?.close()
-            inputStream = null
-
-            outputStream?.close()
-            outputStream = null
-
-            accessoryPfd?.close()
-            accessoryPfd = null
-
-            accessoryFd = null
-        } catch (e: Exception) {
-            Log.e(TAG, "shutdown: ${e.message}")
-        }
-
+        closed = true
         disconnect()
+        if (receiverRegistered) {
+            ctx.unregisterReceiver(receiver)
+            receiverRegistered = false
+        }
+        // Each wrapper shares a descriptor; one failed close must not skip the rest.
+        listOfNotNull(inputStream, outputStream, accessoryPfd).forEach { resource ->
+            runCatching { resource.close() }.onFailure { Log.e(TAG, "shutdown", it) }
+        }
+        inputStream = null
+        outputStream = null
+        accessoryPfd = null
     }
 
     override fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
         streamJob?.cancel()
 
-        streamJob = scope.launch {
-            audioStream.collect { data ->
-                if (accessory == null || outputStream == null) return@collect
-
-                try {
+        streamJob = scope.launch(Dispatchers.IO) {
+            try {
+                audioStream.collect { data ->
+                    val output = outputStream ?: throw java.io.IOException("USB accessory disconnected")
                     val message = Messages.MessageWrapper.newBuilder()
                         .setAudioPacket(
                             Messages.AudioPacketMessageOrdered.newBuilder()
@@ -265,11 +264,14 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
                     System.arraycopy(pack.size.toBigEndianU32(), 0, out, 0, 4)
                     System.arraycopy(pack, 0, out, 4, pack.size)
 
-                    outputStream!!.write(out)
-                    outputStream!!.flush()
-                } catch (e: Exception) {
-                    Log.d(TAG, "stream: ${e.message}")
+                    output.write(out)
+                    output.flush()
                 }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                connected = false
+                Log.d(TAG, "stream: ${e.message}")
+                connectionObserver(false)
             }
         }
     }
@@ -280,7 +282,7 @@ class UsbStreamer(ctx: Context, private val scope: CoroutineScope) : Streamer {
     }
 
     override fun isAlive(): Boolean {
-        return true
+        return connected
     }
 
 

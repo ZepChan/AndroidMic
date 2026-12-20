@@ -1,11 +1,9 @@
 package io.github.teamclouday.androidMic.ui
 
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.os.Process
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
@@ -19,17 +17,23 @@ import io.github.teamclouday.androidMic.Dialogs
 import io.github.teamclouday.androidMic.Mode
 import io.github.teamclouday.androidMic.R
 import io.github.teamclouday.androidMic.SampleRates
+import io.github.teamclouday.androidMic.RecordingParameters
 import io.github.teamclouday.androidMic.Themes
 import io.github.teamclouday.androidMic.domain.service.Command
 import io.github.teamclouday.androidMic.domain.service.CommandData
 import io.github.teamclouday.androidMic.domain.service.ResponseData
 import io.github.teamclouday.androidMic.domain.service.ResponseKind
+import io.github.teamclouday.androidMic.domain.service.SessionPhase
+import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
+import org.json.JSONArray
 import io.github.teamclouday.androidMic.ui.utils.UiHelper
 import io.github.teamclouday.androidMic.utils.Either
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 private const val TAG = "MainViewModel"
+
+data class ConnectionEvent(val time: Long, val kind: String, val message: String)
 
 class MainViewModel : ViewModel() {
 
@@ -39,18 +43,20 @@ class MainViewModel : ViewModel() {
     private var service: Messenger? = null
     private var isBound = false
 
-    lateinit var handlerThread: HandlerThread
     private lateinit var messenger: Messenger
-    lateinit var messengerLooper: Looper
 
 
     val textLog = mutableStateOf("")
+    val events = mutableStateOf<List<ConnectionEvent>>(emptyList())
+    val phase = mutableStateOf(SessionPhase.Idle)
+    val failure = mutableStateOf<ConnectionFailure?>(null)
 
     val isStreamStarted = mutableStateOf(false)
     val isButtonConnectClickable = mutableStateOf(false)
 
     val isMuted = mutableStateOf(false)
     val micLevelDb = mutableStateOf<Float?>(null)
+    val recordingUndo = mutableStateOf<RecordingParameters?>(null)
 
     init {
         Log.d(TAG, "init")
@@ -63,6 +69,19 @@ class MainViewModel : ViewModel() {
 
             when (data.kind) {
                 ResponseKind.Standard -> {
+                    data.phase?.let {
+                        phase.value = it
+                        failure.value = data.failure
+                        if (it != SessionPhase.Live) micLevelDb.value = null
+                    }
+                    data.events?.let { json ->
+                        val array = JSONArray(json)
+                        events.value = (0 until array.length()).map { index ->
+                            val item = array.getJSONObject(index)
+                            ConnectionEvent(item.getLong("time"), item.getString("kind"), item.getString("message"))
+                        }
+                        textLog.value = events.value.asReversed().joinToString("\n") { it.message }
+                    }
                     data.isConnected?.let {
                         isButtonConnectClickable.value = true
                         isStreamStarted.value = it
@@ -73,9 +92,9 @@ class MainViewModel : ViewModel() {
                         isMuted.value = it
                     }
 
-                    data.micLevelDb?.let { if (isStreamStarted.value) micLevelDb.value = it }
+                    data.micLevelDb?.let { if (isStreamStarted.value && phase.value == SessionPhase.Live) micLevelDb.value = it }
 
-                    data.msg?.let {
+                    data.msg?.takeIf { data.events == null }?.let {
                         addLogMessage(it)
                     }
                 }
@@ -84,11 +103,7 @@ class MainViewModel : ViewModel() {
     }
 
     fun handlerServiceResponse() {
-        handlerThread =
-            HandlerThread("MainViewModelResponseHandler", Process.THREAD_PRIORITY_BACKGROUND)
-        handlerThread.start()
-        messengerLooper = handlerThread.looper
-        messenger = Messenger(ReplyHandler(messengerLooper))
+        messenger = Messenger(ReplyHandler(Looper.getMainLooper()))
     }
 
     fun refreshAppVariables() {
@@ -123,7 +138,7 @@ class MainViewModel : ViewModel() {
     fun onConnectButton(): Dialogs? {
         if (!isBound) return null
         isMuted.value = false
-        val message = if (isStreamStarted.value) {
+        val message = if (isStreamStarted.value || phase.value == SessionPhase.Connecting || phase.value == SessionPhase.Reconnecting) {
             Log.d(TAG, "onConnectButton: stop stream")
             CommandData(Command.StopStream)
         } else {
@@ -157,6 +172,10 @@ class MainViewModel : ViewModel() {
 
         // lock button to avoid duplicate events
         isButtonConnectClickable.value = false
+        if (!isStreamStarted.value && phase.value != SessionPhase.Connecting && phase.value != SessionPhase.Reconnecting) {
+            phase.value = SessionPhase.Connecting
+            failure.value = null
+        }
 
         message.replyTo = messenger
         service?.send(message)
@@ -184,29 +203,45 @@ class MainViewModel : ViewModel() {
     }
 
     fun setSampleRate(sampleRate: SampleRates) {
+        recordingUndo.value = null
         viewModelScope.launch {
             prefs.sampleRate.update(sampleRate)
         }
     }
 
     fun setChannelCount(channelCount: ChannelCount) {
+        recordingUndo.value = null
         viewModelScope.launch {
             prefs.channelCount.update(channelCount)
         }
     }
 
     fun setAudioFormat(audioFormat: AudioFormat) {
+        recordingUndo.value = null
         viewModelScope.launch {
             prefs.audioFormat.update(audioFormat)
         }
     }
 
     fun setAudioSource(audioSource: AudioSource) {
+        recordingUndo.value = null
         viewModelScope.launch {
             prefs.audioSource.update(audioSource)
         }
     }
 
+    fun resetRecordingParameters() {
+        viewModelScope.launch {
+            val previous = prefs.saveRecordingParameters(RecordingParameters())
+            if (recordingUndo.value == null) recordingUndo.value = previous
+        }
+    }
+
+    fun undoRecordingParameters() {
+        val previous = recordingUndo.value ?: return
+        recordingUndo.value = null
+        viewModelScope.launch { prefs.saveRecordingParameters(previous) }
+    }
 
     fun setTheme(theme: Themes) {
         viewModelScope.launch {
@@ -221,7 +256,10 @@ class MainViewModel : ViewModel() {
     }
 
     fun cleanLog() {
-        textLog.value = ""
+        if (!isBound) return
+        val message = CommandData(Command.ClearLogs).toCommandMsg()
+        message.replyTo = messenger
+        service?.send(message)
     }
 
 

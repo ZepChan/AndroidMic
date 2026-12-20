@@ -22,10 +22,15 @@ import io.github.teamclouday.androidMic.domain.audio.MicAudioManager
 import io.github.teamclouday.androidMic.domain.streaming.MicStreamManager
 import io.github.teamclouday.androidMic.utils.ignore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.time.Duration.Companion.milliseconds
 
 
@@ -64,6 +69,7 @@ class ForegroundService : Service() {
                 Command.StartStream -> startStream(commandData, msg.replyTo)
                 Command.StopStream -> stopStream(msg.replyTo)
                 Command.GetStatus -> getStatus(msg.replyTo)
+                Command.ClearLogs -> clearLogs(msg.replyTo)
                 Command.BindCheck -> {
                     uiMessenger = msg.replyTo
                 }
@@ -72,20 +78,53 @@ class ForegroundService : Service() {
                     states.isMuted = true
                     managerAudio?.mute()
                     updateNotification()
+                    reply(uiMessenger, ResponseData(msg = "已静音，暂停发送声音。", isMuted = true))
                 }
 
                 Command.Unmute -> {
                     states.isMuted = false
                     managerAudio?.unmute()
                     updateNotification()
+                    reply(uiMessenger, ResponseData(msg = "已取消静音。", isMuted = false))
                 }
             }
 
         }
     }
 
+    private var phase = SessionPhase.Idle
+    private var failure: ConnectionFailure? = null
+    private val events = ArrayDeque<JSONObject>()
+    private val eventStore by lazy { getSharedPreferences("connection-log", MODE_PRIVATE) }
+
+    @Synchronized
+    private fun clearLogs(replyTo: Messenger?) {
+        events.clear()
+        eventStore.edit().remove("events").apply()
+        reply(replyTo, ResponseData(events = "[]"))
+    }
+
+    @Synchronized
     private fun reply(replyTo: Messenger?, resp: ResponseData) {
-        replyTo?.send(resp.toResponseMsg())
+        resp.phase?.let { phase = it; failure = resp.failure }
+        resp.msg?.let { message ->
+            events.addFirst(JSONObject().put("time", System.currentTimeMillis())
+                .put("kind", when (resp.phase) {
+                    SessionPhase.Failed -> "错误"
+                    SessionPhase.Reconnecting -> "警告"
+                    else -> "信息"
+                }).put("message", message))
+            while (events.size > 100) events.removeLast()
+            eventStore.edit().putString("events", JSONArray(events.toList()).toString()).apply()
+        }
+        val response = resp.copy(
+            events = if (resp.msg != null || resp.events != null) JSONArray(events.toList()).toString() else null
+        )
+        try {
+            replyTo?.send(response.toResponseMsg())
+        } catch (_: RemoteException) {
+            // Events remain available when the activity returns from the background.
+        }
     }
 
     private lateinit var handlerThread: HandlerThread
@@ -95,6 +134,7 @@ class ForegroundService : Service() {
 
     private var managerAudio: MicAudioManager? = null
     private var managerStream: MicStreamManager? = null
+    private var connectionJob: Job? = null
     private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
 
 
@@ -108,6 +148,10 @@ class ForegroundService : Service() {
 
     override fun onCreate() {
         Log.d(TAG, "onCreate")
+        runCatching {
+            val saved = JSONArray(eventStore.getString("events", "[]"))
+            for (index in 0 until minOf(saved.length(), 100)) events.addLast(saved.getJSONObject(index))
+        }.onFailure { Log.w(TAG, "Could not restore connection log", it) }
         // create message handler
         handlerThread = HandlerThread("MicServiceStart", Process.THREAD_PRIORITY_BACKGROUND)
         handlerThread.start()
@@ -145,7 +189,7 @@ class ForegroundService : Service() {
         when (intent?.action) {
             STOP_STREAM_ACTION -> {
                 Log.d(TAG, "STOP_STREAM_ACTION")
-                stopStream(null)
+                serviceHandler.post { stopStream(null) }
             }
 
             BIND_SERVICE_ACTION -> {
@@ -157,14 +201,14 @@ class ForegroundService : Service() {
                 states.isMuted = true
                 managerAudio?.mute()
                 updateNotification()
-                reply(uiMessenger, ResponseData(isMuted = true))
+                reply(uiMessenger, ResponseData(msg = "已静音，暂停发送声音。", isMuted = true))
             }
 
             UNMUTE_ACTION -> {
                 states.isMuted = false
                 managerAudio?.unmute()
                 updateNotification()
-                reply(uiMessenger, ResponseData(isMuted = false))
+                reply(uiMessenger, ResponseData(msg = "已取消静音。", isMuted = false))
             }
 
             else -> {
@@ -203,9 +247,7 @@ class ForegroundService : Service() {
         Log.d(TAG, "stopService")
         managerAudio?.shutdown()
         managerAudio = null
-        releaseWifiLocks()
-        managerStream?.shutdown()
-        managerStream = null
+        shutdownStream()
         serviceLooper.quitSafely()
         ignore { handlerThread.join(WAIT_PERIOD) }
 
@@ -240,6 +282,8 @@ class ForegroundService : Service() {
         shutdownStream()
         shutdownAudio()
 
+        reply(replyTo, ResponseData(phase = SessionPhase.Connecting, msg = "正在连接电脑接收端。"))
+
         Log.d(TAG, "startStream [start]")
 
         try {
@@ -252,6 +296,12 @@ class ForegroundService : Service() {
                 replyTo,
                 ResponseData(
                     msg = applicationContext.getString(R.string.error) + e.message,
+                    phase = SessionPhase.Failed,
+                    failure = when {
+                        msg.mode == Mode.USB -> ConnectionFailure.Accessory
+                        e.message == "Wifi not available" -> ConnectionFailure.Offline
+                        else -> ConnectionFailure.Address
+                    },
                     isConnected = false,
                     isMuted = states.isMuted,
                 )
@@ -259,13 +309,41 @@ class ForegroundService : Service() {
             return
         }
 
-        if (managerStream?.connect() != true || managerStream?.isConnected() != true
-        ) {
+        val stream = managerStream!!
+        connectionJob = scope.launch(Dispatchers.IO) {
+            try {
+                val connected = runInterruptible { stream.connect() && stream.isConnected() }
+                serviceHandler.post {
+                    if (managerStream === stream) {
+                        connectionJob = null
+                        finishConnection(msg, replyTo, stream, connected)
+                    } else {
+                        stream.shutdown()
+                    }
+                }
+            } catch (_: CancellationException) {
+                stream.shutdown()
+            } catch (e: Exception) {
+                Log.e(TAG, "Connection failed", e)
+                serviceHandler.post {
+                    if (managerStream === stream) {
+                        connectionJob = null
+                        finishConnection(msg, replyTo, stream, false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun finishConnection(msg: CommandData, replyTo: Messenger, stream: MicStreamManager, connected: Boolean) {
+        if (!connected) {
 
             reply(
                 replyTo,
                 ResponseData(
                     msg = applicationContext.getString(R.string.failed_to_connect),
+                    phase = SessionPhase.Failed,
+                    failure = stream.failure ?: ConnectionFailure.Response,
                     isConnected = false,
                     isMuted = states.isMuted,
                 )
@@ -278,11 +356,27 @@ class ForegroundService : Service() {
         if (!startAudio(msg, replyTo)) {
             shutdownStream()
             shutdownAudio()
+            reply(replyTo, ResponseData(isConnected = false, phase = SessionPhase.Failed,
+                failure = ConnectionFailure.Response, msg = "无法启动麦克风，请检查权限与录音参数。"))
             return
         }
 
+        stream.observeConnection { alive ->
+            serviceHandler.post {
+                if (managerStream !== stream) return@post
+                if (!alive && msg.mode != Mode.WIFI) {
+                    stopStream(null, if (msg.mode == Mode.USB) ConnectionFailure.Accessory else ConnectionFailure.Response)
+                } else {
+                    reply(uiMessenger, ResponseData(
+                        phase = if (alive) SessionPhase.Live else SessionPhase.Reconnecting,
+                        msg = if (alive) "已重新连接电脑，恢复收音。" else "连接中断，正在自动重连。"
+                    ))
+                }
+            }
+        }
+
         var lastMeterUpdate = 0L
-        managerStream?.start(
+        stream.start(
             managerAudio!!.audioStream().onEach { packet ->
                 val recipient = uiMessenger
                 val now = SystemClock.elapsedRealtime()
@@ -299,7 +393,7 @@ class ForegroundService : Service() {
         )
 
         states.isStreamStarted = true
-        if (msg.mode == Mode.WIFI || msg.mode == Mode.UDP) {
+        if (msg.mode in listOf(Mode.WIFI, Mode.UDP, Mode.QUIC)) {
             acquireWifiLocks()
         }
         Log.d(TAG, "startStream [connected]")
@@ -307,8 +401,9 @@ class ForegroundService : Service() {
         reply(
             replyTo,
             ResponseData(
-                msg = applicationContext.getString(R.string.connected_device) + managerStream?.getInfo(),
+                msg = "已连接电脑，开始收音。",
                 isConnected = true,
+                phase = SessionPhase.Live,
                 isMuted = states.isMuted,
             )
         )
@@ -316,8 +411,10 @@ class ForegroundService : Service() {
     }
 
     // stop streaming
-    fun stopStream(replyTo: Messenger?) {
+    fun stopStream(replyTo: Messenger?, terminalFailure: ConnectionFailure? = null) {
         Log.d(TAG, "stopStream")
+
+        val exhausted = phase == SessionPhase.Reconnecting && replyTo == null
 
         stopAudio(replyTo)
 
@@ -328,6 +425,8 @@ class ForegroundService : Service() {
             ResponseData(
                 msg = applicationContext.getString(R.string.device_disconnected),
                 isConnected = false,
+                phase = if (exhausted || terminalFailure != null) SessionPhase.Failed else SessionPhase.Idle,
+                failure = terminalFailure ?: if (exhausted) ConnectionFailure.Timeout else null,
                 isMuted = states.isMuted,
             )
         )
@@ -338,8 +437,11 @@ class ForegroundService : Service() {
     }
 
     private fun shutdownStream() {
-        managerStream?.shutdown()
+        connectionJob?.cancel()
+        connectionJob = null
+        val previous = managerStream
         managerStream = null
+        previous?.shutdown()
         states.isStreamStarted = false
         releaseWifiLocks()
     }
@@ -436,6 +538,7 @@ class ForegroundService : Service() {
     private fun getStatus(replyTo: Messenger) {
         Log.d(TAG, "getStatus")
 
-        reply(replyTo, ResponseData(isConnected = states.isStreamStarted, isMuted = states.isMuted))
+        reply(replyTo, ResponseData(isConnected = states.isStreamStarted, isMuted = states.isMuted,
+            phase = phase, failure = failure, events = ""))
     }
 }

@@ -4,6 +4,7 @@
     -->
     <string name="connect">连接</string>
     <string name="disconnect">断开连接</string>
+    <string name="turn_audio">静音</string>
 
     <!--
     Setting
@@ -19,14 +20,17 @@
     <string name="drawerIpPort">IP:端口</string>
     <string name="dialog_ip">IP</string>
     <string name="dialog_port">端口</string>
+    <string name="dialog_endpoint_id">端点 ID</string>
 
 
     <string name="sample_rate">采样率</string>
     <string name="channel_count">通道数量</string>
     <string name="audio_format">音频格式</string>
+    <string name="audio_source">音频来源</string>
 
     <string name="drawerTheme">主题</string>
     <string name="dynamic_color">动态颜色</string>
+    <string name="drawerVersion">版本</string>
 
     <string name="reset">重置</string>
     <string name="save">保存</string>
@@ -40,6 +44,7 @@
     -->
     <string name="invalid_ip_port">IP:端口 无效</string>
     <string name="invalid_port">端口 无效</string>
+    <string name="invalid_endpoint_id">端点 ID 无效</string>
 
     <string name="error">错误\n</string>
     <string name="failed_to_connect">连接失败</string>
@@ -81,4 +86,9 @@
     <string name="mic_dashboard_host">Mac IP 地址</string>
     <string name="mute">静音</string>
     <string name="unmute">取消静音</string>
+    <string name="mic_transport_title">音频传输方式</string>
+    <string name="mic_transport_usb_serial">USB 串口</string>
+    <string name="mic_transport_network_hint">音频走 Wi-Fi。插上 USB 线充电或投屏时，仍使用 Wi-Fi 收音。</string>
+    <string name="mic_transport_serial_hint">音频通过 USB 串口传输。</string>
+    <string name="mic_transport_adb_hint">音频通过 USB 调试连接传输。</string>
 </resources>

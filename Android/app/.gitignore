@@ -1,4 +1,6 @@
 /build
 src/androidTest/*
+!src/androidTest/java/
 src/test/*
+!src/test/java/
 release/*

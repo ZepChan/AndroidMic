@@ -9,7 +9,6 @@ import android.os.Messenger
 import android.util.Log
 import io.github.teamclouday.androidMic.domain.service.BIND_SERVICE_ACTION
 import io.github.teamclouday.androidMic.domain.service.ForegroundService
-import io.github.teamclouday.androidMic.ui.MainActivity
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -36,18 +35,15 @@ class AndroidMicApp : Application() {
         }
     }
 
+    private var bindingRegistered = false
+    private var onConnected: (() -> Unit)? = null
+
     private val mConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             Log.d(TAG, "onServiceConnected")
             Companion.service = Messenger(service)
             isBound = true
-            // notify current running activity that service is connected
-            val notifyIntent = Intent(applicationContext, MainActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra("ForegroundServiceBound", true)
-            }
-            startActivity(notifyIntent)
+            onConnected?.invoke()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -58,16 +54,23 @@ class AndroidMicApp : Application() {
     }
 
     // start and bind to service
-    fun bindService() {
+    fun bindService(onConnected: () -> Unit) {
+        this.onConnected = onConnected
+        if (bindingRegistered) {
+            if (isBound) onConnected()
+            return
+        }
         val intent = Intent(this, ForegroundService::class.java).apply {
             action = BIND_SERVICE_ACTION
         }
         startService(intent)
-        bindService(intent, mConnection, BIND_AUTO_CREATE)
+        bindingRegistered = bindService(intent, mConnection, BIND_AUTO_CREATE)
     }
 
     fun unBindService() {
-        unbindService(mConnection)
+        onConnected = null
+        if (bindingRegistered) unbindService(mConnection)
+        bindingRegistered = false
         service = null
         isBound = false
     }

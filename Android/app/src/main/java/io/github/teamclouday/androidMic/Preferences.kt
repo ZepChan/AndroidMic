@@ -9,11 +9,19 @@ import androidx.compose.ui.res.stringResource
 import io.github.teamclouday.androidMic.ChannelCount.Mono
 import io.github.teamclouday.androidMic.ui.utils.UiHelper
 import io.github.teamclouday.androidMic.utils.PreferencesManager
+import io.github.teamclouday.androidMic.utils.PreferencesManager.Companion.editor
 
 object DefaultStates {
     const val IP = "192.168."
     const val PORT = "54345"
 }
+
+data class RecordingParameters(
+    val sampleRate: SampleRates = SampleRates.S44100,
+    val channelCount: ChannelCount = Mono,
+    val audioFormat: AudioFormat = AudioFormat.I16,
+    val audioSource: AudioSource = AudioSource.Mic,
+)
 
 /**
  * Rules: key should be upper case snake case
@@ -28,6 +36,18 @@ class AppPreferences(
     val ip = stringPreference("ip", "192.168.")
     val port = stringPreference("port", "")
     val endpointId = stringPreference("endpointId", "")
+    val computerConfigured = booleanPreference("computerConfigured", false)
+
+    suspend fun saveComputer(mode: Mode, ip: String, port: String, endpointId: String) {
+        dataStore.editor {
+            this@AppPreferences.mode.value = mode
+            this@AppPreferences.ip.value = ip
+            // USB accessory mode has no port field; keep the last network/ADB port.
+            if (mode != Mode.USB) this@AppPreferences.port.value = port
+            this@AppPreferences.endpointId.value = endpointId
+            computerConfigured.value = true
+        }
+    }
 
 
     val theme = enumPreference("theme", Themes.System)
@@ -37,6 +57,19 @@ class AppPreferences(
     val channelCount = enumPreference("channelCount", Mono)
     val audioFormat = enumPreference("audioFormat", AudioFormat.I16)
     val audioSource = enumPreference("audioSource", AudioSource.Mic)
+
+    /** Reset and undo touch only recording parameters, in a single DataStore transaction. */
+    suspend fun saveRecordingParameters(parameters: RecordingParameters): RecordingParameters {
+        lateinit var previous: RecordingParameters
+        dataStore.editor {
+            previous = RecordingParameters(sampleRate.value, channelCount.value, audioFormat.value, audioSource.value)
+            sampleRate.value = parameters.sampleRate
+            channelCount.value = parameters.channelCount
+            audioFormat.value = parameters.audioFormat
+            audioSource.value = parameters.audioSource
+        }
+        return previous
+    }
 
 }
 

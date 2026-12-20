@@ -55,6 +55,10 @@ class MicStreamManager(
         return streamer.connect()
     }
 
+    val failure get() = streamer.failure
+
+    fun observeConnection(observer: (Boolean) -> Unit) = streamer.observeConnection(observer)
+
     fun start(audioStream: Flow<AudioPacket>, tx: Messenger) {
         streamer.start(audioStream, tx)
     }

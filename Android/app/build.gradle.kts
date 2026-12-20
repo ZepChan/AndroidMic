@@ -83,6 +83,10 @@ android {
         checkReleaseBuilds = false
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     dependenciesInfo {
         // Disables dependency metadata when building APKs.
         includeInApk = false
@@ -147,9 +151,11 @@ dependencies {
 
     // unit test
     testImplementation(libs.test.junit.ktx)
+    testImplementation(libs.robolectric)
 
     // integration test
     androidTestImplementation(composeBom)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.runner)
+    androidTestImplementation(libs.compose.ui.test.junit4)
 }

@@ -12,9 +12,14 @@ import computer.iroh.EndpointId
 import computer.iroh.EndpointOptions
 import computer.iroh.presetN0
 import io.github.teamclouday.androidMic.domain.service.AudioPacket
+import io.github.teamclouday.androidMic.domain.service.ConnectionFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -25,6 +30,7 @@ import kotlin.time.Duration.Companion.milliseconds
 private const val TAG = "QuicStreamer"
 
 private const val ALPN = "my-audio-stream/1"
+private const val CONNECT_TIMEOUT = 5000L
 private const val HANDSHAKE_TIMEOUT = 1500L
 
 class QuicStreamer(
@@ -38,6 +44,13 @@ class QuicStreamer(
     private var connection: Connection? = null
 
     private var streamJob: Job? = null
+    override var failure: ConnectionFailure? = null
+        private set
+    private var connectionObserver: (Boolean) -> Unit = {}
+
+    override fun observeConnection(observer: (Boolean) -> Unit) {
+        connectionObserver = observer
+    }
 
     private val sequenceIdx = AtomicInteger(0)
 
@@ -72,60 +85,47 @@ class QuicStreamer(
      * The server responds with CHECK_2 as a raw QUIC datagram.
      */
     override fun connect(): Boolean = runBlocking(Dispatchers.IO) {
+        failure = null
         try {
-            // Create the local endpoint.
-            val localEndpoint = endpoint ?: createEndpoint().also {
-                endpoint = it
-            }
-
-            val remoteAddress = createServerAddress()
-
-            remoteAddress.use { remoteAddress ->
-                // Establish the QUIC connection.
-                val conn = localEndpoint.connect(
-                    remoteAddress,
-                    ALPN.toByteArray()
-                )
-
-                connection = conn
-
-                // Send the protobuf Connect message.
-                // QUIC datagrams preserve message boundaries:
-                // NO 4-byte length prefix!
-                val message = Messages.MessageWrapper.newBuilder()
-                    .setConnect(
-                        Messages.ConnectMessage.newBuilder()
-                            .build()
-                    )
-                    .build()
-
-                conn.sendDatagram(message.toByteArray())
-
-                // Wait for the handshake response.
-                val response = withTimeout(HANDSHAKE_TIMEOUT.milliseconds) {
-                    conn.readDatagram()
+            withTimeout(CONNECT_TIMEOUT) {
+                val localEndpoint = endpoint ?: createEndpoint().also {
+                    endpoint = it
                 }
+                createServerAddress().use { remoteAddress ->
+                    val conn = localEndpoint.connect(remoteAddress, ALPN.toByteArray())
+                    connection = conn
 
-                val success = response.contentEquals(
-                    CHECK_2.toByteArray()
-                )
+                    // QUIC datagrams preserve message boundaries, with no length prefix.
+                    val message = Messages.MessageWrapper.newBuilder()
+                        .setConnect(Messages.ConnectMessage.newBuilder().build())
+                        .build()
+                    conn.sendDatagram(message.toByteArray())
 
-                if (!success) {
-                    Log.e(TAG, "Invalid handshake response")
-                    conn.close()
-                    connection = null
+                    val response = withTimeout(HANDSHAKE_TIMEOUT.milliseconds) {
+                        conn.readDatagram()
+                    }
+                    val success = response.contentEquals(CHECK_2.toByteArray())
+                    if (!success) {
+                        Log.e(TAG, "Invalid handshake response")
+                        failure = ConnectionFailure.Response
+                        conn.close()
+                        connection = null
+                    }
+                    sequenceIdx.set(0)
+                    success
                 }
-
-                sequenceIdx.set(0)
-
-                success
             }
+        } catch (e: TimeoutCancellationException) {
+            failure = ConnectionFailure.Timeout
+            disconnect()
+            false
+        } catch (e: CancellationException) {
+            disconnect()
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Connection failed: ${e.message}", e)
-
-            connection?.close()
-            connection = null
-
+            failure = ConnectionFailure.Response
+            disconnect()
             false
         }
     }
@@ -175,49 +175,34 @@ class QuicStreamer(
         streamJob = scope.launch(Dispatchers.IO) {
             try {
                 audioStream.collect { data ->
-                    try {
-                        val message = Messages.MessageWrapper.newBuilder()
-                            .setAudioPacket(
-                                Messages.AudioPacketMessageOrdered.newBuilder()
-                                    .setSequenceNumber(sequenceIdx.getAndIncrement())
-                                    .setAudioPacket(
-                                        Messages.AudioPacketMessage.newBuilder()
-                                            .setBuffer(
-                                                ByteString.copyFrom(data.buffer)
-                                            )
-                                            .setSampleRate(data.sampleRate)
-                                            .setAudioFormat(data.audioFormat)
-                                            .setChannelCount(data.channelCount)
-                                    )
-                                    .build()
-                            )
-                            .build()
+                    val message = Messages.MessageWrapper.newBuilder()
+                        .setAudioPacket(
+                            Messages.AudioPacketMessageOrdered.newBuilder()
+                                .setSequenceNumber(sequenceIdx.getAndIncrement())
+                                .setAudioPacket(
+                                    Messages.AudioPacketMessage.newBuilder()
+                                        .setBuffer(ByteString.copyFrom(data.buffer))
+                                        .setSampleRate(data.sampleRate)
+                                        .setAudioFormat(data.audioFormat)
+                                        .setChannelCount(data.channelCount)
+                                )
+                                .build()
+                        )
+                        .build()
 
-                        // Send the serialized protobuf directly.
-                        // No UDP length prefix.
-                        val bytes = message.toByteArray()
-
-                        val maxSize = conn.maxDatagramSize()
-
-                        if (maxSize != null &&
-                            bytes.size.toULong() > maxSize
-                        ) {
-                            Log.w(
-                                TAG,
-                                "Audio packet too large: ${bytes.size} bytes, " +
-                                        "maximum: $maxSize"
-                            )
-                            return@collect
-                        }
-
-                        conn.sendDatagram(bytes)
-
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Audio packet send failed: ${e.message}")
+                    // QUIC datagrams carry the protobuf directly, with no length prefix.
+                    val bytes = message.toByteArray()
+                    val maxSize = conn.maxDatagramSize()
+                    if (maxSize != null && bytes.size.toULong() > maxSize) {
+                        Log.w(TAG, "Audio packet too large: ${bytes.size} bytes, maximum: $maxSize")
+                        return@collect
                     }
+                    conn.sendDatagram(bytes)
                 }
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Audio stream failed: ${e.message}", e)
+                connectionObserver(false)
             }
         }
     }
